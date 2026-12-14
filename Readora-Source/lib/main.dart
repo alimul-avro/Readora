@@ -18,6 +18,7 @@ import 'bookmarks/bookmark_move_engine.dart';
 import 'bookmarks/outline_edit.dart';
 import 'bookmarks/safe_copy.dart';
 import 'bookmarks/safe_save.dart';
+import 'core/services/github_update_service.dart';
 import 'explorer/explorer_service.dart';
 import 'explorer/mini_explorer.dart';
 import 'library/library_panel.dart';
@@ -134,6 +135,11 @@ class _ReadoraAppState extends State<ReadoraApp> {
         themeMode: themeMode,
         onThemeChanged: changeTheme,
         initialLaunch: widget.initialLaunch,
+      ),
+      builder: (context, child) => AutoUpdateGate(
+        repoName: 'Readora',
+        currentVersion: '1.0.0',
+        child: child ?? const SizedBox.shrink(),
       ),
     );
   }
