@@ -1,0 +1,10 @@
+name: readora_isolated_check
+description: Portable isolated tests for Readora's PDF, save, history and database logic.
+publish_to: none
+environment:
+  sdk: ^3.14.0
+dependencies:
+  pdf_document: 16.1.0
+  drift: 2.35.4
+dev_dependencies:
+  test: ^1.30.0

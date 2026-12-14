@@ -1,0 +1,4 @@
+6787c2611188d9ee69df01b3a78312ebf4894e22c420248193f086a70725181e  export/Release/Windows/Readora.exe
+740cf6d26f3a384277d4a401df77cc2cbad2807c2c0a094abab87dc8d28dc151  export/Release/Android/Readora-release.apk
+202a66f9194d89d22ec7626cfa1cdc2ff3959f607e3f7c97566abfc7bd8a5afa  export/Release/Android/Readora-release.aab
+5111639b7f78ae5cb5fd9f8fdb64e196f7cc5756b60571cd7507b2776743226f  export/Release/Android/Readora-verification.apk

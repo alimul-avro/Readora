@@ -1,0 +1,10 @@
+# Copy this file to key.properties and fill in your own values.
+# key.properties is ignored by git and must never be shared or committed.
+# Generate a keystore with:
+#   keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+# On Windows use double backslashes or forward slashes in storeFile.
+
+storeFile=C:/path/to/your/upload-keystore.jks
+storePassword=YOUR_STORE_PASSWORD
+keyAlias=upload
+keyPassword=YOUR_KEY_PASSWORD

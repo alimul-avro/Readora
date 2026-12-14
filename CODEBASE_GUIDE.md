@@ -1,0 +1,155 @@
+# Readora — Central Codebase Guide
+
+> **Authoritative navigation map for Readora (Windows 10/11 & Android).**  
+> Maintained continuously alongside source changes. Whenever code and an older document disagree, the source code is the authority and this guide is updated immediately.
+
+---
+
+## A. Project Overview
+
+| Dimension | Implementation |
+|---|---|
+| **App / Tagline** | **Readora** — *Your Reading. Your Way.* |
+| **Framework** | Flutter (`3.50.x`) / Dart (`^3.14.0`) |
+| **Platforms** | Windows 10/11 (x64 native Win32 runner) & Android (API 24+, SAF-native Kotlin host) |
+| **Entry Points** | `lib/main.dart`, `windows/runner/main.cpp`, `android/app/src/main/kotlin/app/readora/readora/MainActivity.kt` |
+| **PDF Rendering** | `pdfrx` (`^3.0.2`, PDFium native engine) with bounded decoded page-image cache (64 MB cap) |
+| **PDF Mutation** | `pdf_document` (`^16.1.0`) & `pdf_cos` (`^16.1.0`) — incremental append-only COS updates in worker isolates |
+| **State Management** | `flutter_riverpod` (`ProviderScope`) + modular `ChangeNotifier` / controller classes + `WorkspaceSessionManager` |
+| **Database** | Drift (`^2.35.4`) + `drift_flutter` (`^0.3.1`) SQLite (`readora` DB, WAL mode for multi-window safety, additive migrations) |
+| **Design System** | 4-tier Apple-inspired Liquid Glass (`clear`, `frosted`, `sheet`, `ambient` + `solid` fallback) & **Concept A — Lumina Fold** branding |
+
+---
+
+## B. Important Directory Map
+
+```text
+Readora-Source/
+├── lib/
+│   ├── main.dart                     # App shell, startup args, reader/library host
+│   ├── bookmarks/                    # PDF-native outline editing, move engine, safe save/copy, Android SAF bridge
+│   ├── explorer/                     # Built-in Mini File Explorer (Windows filesystem & Android SAF folders)
+│   ├── library/                      # Recent documents Library UI (grid/list, search, pin, relink)
+│   ├── markup/                       # Lightweight PDF shape markup models, coords, painter, overlay, exporter
+│   ├── navigation/                   # Per-document reading history (back/forward stack)
+│   ├── notifications/                # Dynamic floating notification capsule, queue, and history
+│   ├── platform/                     # OS document activation (Windows args/IPC & Android intents)
+│   ├── reader/                       # Toolbar, bookmark panel, auto-hide, clean-reading, filters, shortcuts, doc info
+│   ├── storage/                      # Drift SQLite database, migrations, recovery & workspace persistence
+│   ├── ui/                           # Brand tokens, Lumina Fold vector mark/wordmark, 4-tier Liquid Glass widgets
+│   └── workspace/                    # Multi-document DocumentSession, Tab Mode, Window Mode, layout persistence
+├── windows/runner/                   # Win32 host (single-instance activation, WM_COPYDATA, multi-window args, icon)
+├── android/app/src/main/             # AndroidManifest (PDF intents) & MainActivity.kt (SAF streaming, save, folders, intents)
+├── test/                             # Flutter unit & widget tests
+├── integration_test/                 # Windows/PDFium end-to-end integration tests
+├── tooling/outline_check/            # Framework-independent pure-Dart isolated test harness
+└── docs/                             # Detailed technical guides (platform integration, saving, workspace, performance)
+```
+
+---
+
+## C. Feature-to-Source-File Index
+
+| Feature | Main Source Files | Supporting Modules | Documentation |
+|---|---|---|---|
+| **App entry & reader host** | `lib/main.dart` | `lib/workspace/`, `lib/platform/` | `CODEBASE_GUIDE.md` |
+| **OS PDF activation (Windows & Android)** | `windows/runner/main.cpp`, `windows/runner/flutter_window.cpp`, `android/app/src/main/AndroidManifest.xml`, `android/app/src/main/kotlin/app/readora/readora/MainActivity.kt` | `lib/platform/document_activation.dart`, `Scripts/Register-Readora-PDF.ps1`, `Scripts/Unregister-Readora-PDF.ps1` | `docs/WINDOWS_PDF_ASSOCIATION.md`, `docs/ANDROID_PDF_OPENING.md` |
+| **PDF rendering & performance** | `lib/main.dart` (`PdfViewer`), `lib/workspace/document_session.dart` | `lib/reader/view_mode.dart`, `lib/reader/reading_filters.dart` | `docs/PERFORMANCE.md` |
+| **Bookmarks UI & panel** | `lib/reader/bookmark_panel.dart` | `lib/reader/bookmark_tree_state.dart`, `lib/workspace/workspace_layout.dart` | `DEVELOPER_GUIDE.md` |
+| **Bookmark drag-and-drop** | `lib/bookmarks/bookmark_move_engine.dart`, `lib/reader/bookmark_panel.dart` | `lib/bookmarks/outline_writer.dart` | `CODEBASE_GUIDE.md` |
+| **Bookmark destination & persistence** | `lib/bookmarks/bookmark_destinations.dart`, `lib/bookmarks/outline_edit.dart`, `lib/bookmarks/outline_writer.dart` | `lib/bookmarks/outline_snapshot.dart`, `lib/storage/reader_database.dart` | `docs/SAVE_AND_RECOVERY.md` |
+| **PDF saving (in-place & Save As/Copy)** | `lib/bookmarks/safe_save.dart`, `lib/bookmarks/safe_copy.dart`, `lib/bookmarks/android_documents.dart` | `android/.../MainActivity.kt`, `lib/main.dart` | `docs/SAVE_AND_RECOVERY.md` |
+| **Multi-document Tab & Window Mode** | `lib/workspace/document_session.dart`, `lib/workspace/workspace_manager.dart` | `lib/workspace/tab_bar.dart`, `lib/platform/document_activation.dart` | `docs/WORKSPACE_AND_MULTIWINDOW.md` |
+| **Mini File Explorer** | `lib/explorer/mini_explorer.dart`, `lib/explorer/explorer_service.dart` | `lib/bookmarks/android_documents.dart`, `android/.../MainActivity.kt` | `docs/MINI_EXPLORER.md` |
+| **Brightness & PDF reading filters** | `lib/reader/reading_filters.dart` | `lib/reader/reading_toolbar.dart`, `lib/main.dart` | `docs/READING_MODES.md` |
+| **Dynamic floating notifications** | `lib/notifications/notification_center.dart`, `lib/notifications/notification_capsule.dart` | `lib/ui/liquid_glass.dart`, `lib/main.dart` | `docs/NOTIFICATIONS.md` |
+| **Reading toolbar & chrome** | `lib/reader/reading_toolbar.dart`, `lib/reader/toolbar_visibility.dart`, `lib/reader/reader_chrome_state.dart` | `lib/reader/immersive.dart`, `lib/reader/reader_shortcuts.dart` | `docs/KEYBOARD_SHORTCUTS.md` |
+| **Markup & PDF export** | `lib/markup/markup_controller.dart`, `markup_overlay.dart`, `markup_painter.dart`, `markup_exporter.dart` | `lib/markup/markup_models.dart`, `markup_coordinates.dart` | `DEVELOPER_GUIDE.md` |
+| **Library & recent documents** | `lib/library/library_panel.dart` | `lib/storage/reader_database.dart` | `CODEBASE_GUIDE.md` |
+| **Database & migrations** | `lib/storage/reader_database.dart` | `test/reader_database_test.dart`, `test/reader_database_upgrade_test.dart` | `CODEBASE_GUIDE.md` (§E) |
+| **Branding & Liquid Glass UI** | `lib/ui/liquid_glass.dart`, `lib/ui/brand.dart`, `lib/ui/brand_logo.dart` | `tool/generate_lumina_fold_assets.ps1`, `assets/branding/` | `DEVELOPER_GUIDE.md` |
+
+---
+
+## D. Application Data Flow
+
+1. **Document entry**: PDFs enter via Library/FilePicker, Mini Explorer, Windows command-line / `WM_COPYDATA` activation, or Android `ACTION_VIEW` / `ACTION_SEND` / SAF picker.
+2. **File-backed materialization**:
+   - Windows opens directly from local filesystem path (`PdfViewer.file(localPath)`) with SHA-256 streaming fingerprint (`SafePdfCopy.digestFile`).
+   - Android streams `content://` URIs via `MainActivity.kt` (`128 KiB` bounded buffer) into `cacheDir/readora-staging/` and returns `{path, digest, length}` — whole PDFs never cross the platform channel or enter Java heap.
+3. **Session creation**: `WorkspaceSessionManager` opens or focuses an independent `DocumentSession` keyed by canonical `documentId` (`file:///...` or `content://...`), restoring persisted page, scroll, zoom, fit mode, rotation, annotations, bookmark overrides, and reading filter state.
+4. **Bookmark editing & saving**:
+   - Destination updates (`Set to Current Page`) write immediately to SQLite `bookmark_overrides` (`<5 ms`, zero PDF reload).
+   - Drag-and-drop moves transform `_bookmarkTree` via immutable `BookmarkMoveEngine` (`<1 ms`, zero PDF reload) and enqueue `OutlineMoveStep`s.
+   - Explicit **Save** / **Save As** / **Save Copy** materializes pending moves + destination edits once in a worker isolate (`persistOutlineChangesInIsolate`), verifies the reopened PDF, and performs either safe verified replacement (`SafePdfSave` on Windows with PDFium handle detach/reattach; SAF `saveInPlace` on Android when provider grants write permission) or verified copy creation.
+5. **Platform communication**:
+   - Android SAF & intents: `MethodChannel('app.readora/saf')` and `MethodChannel('app.readora/activation')` in `MainActivity.kt`.
+   - Windows activation: startup `List<String> args` + Win32 `WM_COPYDATA` single-instance channel (`MethodChannel('app.readora/activation')`) in `windows/runner/flutter_window.cpp`.
+
+---
+
+## E. Database Overview
+
+Implemented in `lib/storage/reader_database.dart` (Drift `GeneratedDatabase`, SQLite file `readora`).
+
+- **Current schema version**: **v5** (WAL mode enabled for concurrent native Windows windows; strictly additive migrations).
+- **Tables**:
+  - `documents`: `id` (PK URI), `name`, `last_opened`, `pinned`, `page`, `x`, `y`, `zoom`, `history` (JSON), `fit_mode`, `single_page`, `missing`, `rotation` (v3).
+  - `settings`: `key` (PK), `value` — stores `theme`, `glass`, `toolbar_autohide_enabled`, `toolbar_autohide_delay_ms`, `bookmark_autohide_enabled`, `bookmark_autohide_delay_ms`, `bookmark_dnd_enabled`, `active_document`, `workspace_mode`, `reading_filter`, `reading_brightness`, `explorer_last_path`, `notifications_enabled`.
+  - `panel_preferences`: `id` (PK), `value` — stores `'outline'` (`WorkspaceLayout` JSON) and `'outline_tree:<docId>'` (`BookmarkTreeState` JSON).
+  - `annotations` (v3): `id` (PK), `document_id`, `page`, `data` (JSON `MarkupShape`), `updated_at`.
+  - `bookmark_overrides` (v4): `(document_id, bookmark_id)` PK, `page` (1-based), `path`, `title`, `updated_at`.
+  - `workspace_tabs` (v5): `tab_order` (PK), `document_id`, `name`, `is_active`, `updated_at` — persists ordered Tab Mode sessions and active tab across restarts.
+- **Migrations**: Additive `onUpgrade` blocks (`from < 2`, `from < 3`, `from < 4`, ...) checked with `PRAGMA table_info` and `CREATE TABLE IF NOT EXISTS`. Tested from v1, v2, and v4 fixtures without losing user rows.
+
+---
+
+## F. Build & Release Instructions
+
+From `D:\Projects\REDORA\Readora\`:
+
+```powershell
+# Windows Release (portable folder at Readora-Source\build\windows\x64\runner\Release)
+powershell -ExecutionPolicy Bypass -File .\Scripts\Build-Windows.ps1
+
+# Android Release APK & AAB (requires local Readora-Source\android\key.properties outside Git)
+powershell -ExecutionPolicy Bypass -File .\Scripts\Build-Android.ps1
+
+# Standalone Side-by-Side Android Verification APK (com.readora.app.verification, debug-signed AOT release)
+Set-Location D:\Projects\REDORA\Readora\Readora-Source
+$env:READORA_VERIFICATION = "true"; $env:ORG_GRADLE_PROJECT_readoraVerification = "true"
+flutter build apk --release
+Remove-Item Env:READORA_VERIFICATION, Env:ORG_GRADLE_PROJECT_readoraVerification -ErrorAction SilentlyContinue
+Copy-Item build\app\outputs\flutter-apk\app-release.apk ..\export\Release\Android\Readora-verification.apk -Force
+```
+
+> **Signing security**: `android/key.properties` and `*.jks`/`*.keystore` are excluded by `.gitignore` and never stored in Git or release bundles. See `android/key.properties.example`.
+
+---
+
+## G. Testing Instructions
+
+```powershell
+# Static analysis & formatting
+Set-Location D:\Projects\REDORA\Readora\Readora-Source
+dart format --output=none --set-exit-if-changed lib test integration_test
+flutter analyze
+
+# All Flutter unit & widget tests
+flutter test
+
+# Pure-Dart isolated test suite
+powershell -ExecutionPolicy Bypass -File D:\Projects\REDORA\Readora\Scripts\Run-IsolatedTests.ps1
+
+# Windows integration tests (PDFium)
+flutter test integration_test -d windows
+```
+
+---
+
+## H. Known Limitations
+
+- **Upstream Android plugin pin**: `pubspec.yaml` pins `path_provider_android: 2.2.23` to avoid the retracted `jni` 1.2.0 startup crash in `2.3.x`.
+- **Encrypted / signed PDFs**: `OutlineWriter` intentionally refuses mutating encrypted or digitally signed PDFs to avoid breaking cryptographic signatures.
+- **Android read-only document providers**: Some Android cloud/download providers grant read-only `content://` URIs; when detected, Readora preserves all pending edits and prompts **Save As / Save a Copy**.
+- **Large PDF metadata inspection**: `inspectPdfInfoInIsolate` skips full `/Info` parsing above 24 MB to avoid RAM allocations, displaying filesystem size, page count, and PDF header version instead.

@@ -1,0 +1,48 @@
+# Changelog — Readora
+
+## 2026-11-22 — Readora 2.0: Cross-Platform PDF Reader Upgrade, Hierarchical Bookmark Drag-and-Drop & Physical-Device Verification
+
+### Added
+- **Adobe Acrobat-style hierarchical bookmark drag-and-drop reorganization (`lib/bookmarks/bookmark_move_engine.dart`, `lib/reader/bookmark_panel.dart`)**:
+  - Real pointer-based reorder, nest (`into`), unnest, multi-selection, Cut/Paste, and 50-step Undo/Redo history preserving all child branches and bookmark destinations.
+  - Persistent **Drag & Drop Enable/Disable Toggle Button** (`Icons.swap_vert_rounded`, persisted in `settings['bookmark_dnd_enabled']`) in the Bookmark Panel header.
+- **OS PDF Integration & External Document Activation**:
+  - **Windows**: Per-user (`HKCU`) `.pdf` association scripts (`Scripts/Register-Readora-PDF.ps1`, `Unregister-Readora-PDF.ps1`), cold-start CLI path opening, and warm-start single-instance `WM_COPYDATA` forwarding (`windows/runner/main.cpp`, `flutter_window.cpp`, `lib/platform/document_activation.dart`).
+  - **Android**: `ACTION_VIEW` (`content://`, `file://`, `application/pdf`) and `ACTION_SEND` (`application/pdf`) intent filters in `AndroidManifest.xml`, plus cold-start (`consumeInitialDocuments`) and warm-start (`onNewIntent`) streaming activation in `MainActivity.kt`.
+- **Reliable In-Place PDF Saving (`Save`) & `Save As` / `Save Copy`**:
+  - **Windows**: Temporary `PdfViewer` detach during `SafePdfSave.replace` so PDFium releases its OS file lock before verified atomic swap, plus timestamped backup retention in `Readora Backups` and retry/cross-volume fallback.
+  - **Android**: Writable SAF `saveInPlace` (`MainActivity.writeInPlaceVerified`) with non-truncating `"rw"` write-capability detection (`isProviderWritable`) and automatic read-only fallback to `Save As…` (`ACTION_CREATE_DOCUMENT`).
+- **Multi-Document Tab Mode & Native Windows Window Mode (`lib/workspace/document_session.dart`, `lib/workspace/tab_bar.dart`)**:
+  - Independent per-document `DocumentSession` state, desktop/landscape scrollable tab bar, compact Android portrait tab switcher pill & `Open Documents` dialog, inactive tab `PdfViewer` buffer release, and native Windows `--new-window` multi-process support.
+  - **SQLite schema v5** (`lib/storage/reader_database.dart`): WAL mode enabled + `workspace_tabs` table for persisting open tabs and active session across restarts.
+- **Built-In Mini File Explorer (`lib/explorer/explorer_service.dart`, `lib/explorer/mini_explorer.dart`)**:
+  - Floating Liquid Glass folder/PDF browser with Back/Forward history, search filter, file sizes, modified dates, Windows drive/user-folder roots, and persistent Android SAF folder tree browsing (`ACTION_OPEN_DOCUMENT_TREE`).
+- **PDF Brightness & Reading Filters (`lib/reader/reading_filters.dart`)**:
+  - `Normal`, `Smart Dark`, `Inverted`, `Warm`, and `Grayscale` viewport filters + `20%–100%` PDF brightness slider leaving app chrome and saved PDFs unchanged.
+- **Dynamic Island-Inspired Floating Notification Capsule & History (`lib/notifications/notification_center.dart`, `lib/notifications/notification_capsule.dart`)**:
+  - Non-blocking top floating notification capsule with auto-collapse, manual dismiss, action buttons, and Notification History dialog.
+- **Document Info & Performance Diagnostics (`lib/reader/document_info_dialog.dart`)**:
+  - Inspect file size, page count, PDF version, SHA-256 fingerprint, open duration, process memory, and PDFium cache limits.
+- **Side-by-Side Android Verification APK (`com.readora.app.verification`)**:
+  - Added opt-in `READORA_VERIFICATION=true` / `-PreadoraVerification=true` Gradle configuration producing `export/Release/Android/Readora-verification.apk` (`Readora 2.0 Verification`) for physical-device testing without touching production release artifacts.
+
+### Fixed
+- **Warm-start tab deduplication while `busy`**: Fixed `_applyDocument` → `_switchToTab(existingIdx, force: true)` so re-opening or sharing an already-open PDF via `ACTION_VIEW` / `ACTION_SEND` switches to the existing tab reliably.
+- **Narrow-screen floating toolbar centering & top-band clearance**: Centered `ToolbarDock.floating` horizontally on compact viewports (`!wide`) and added `_toolbarOccupiesTopBand` so the notification capsule, Bookmark Panel, Mini Explorer, and Markup sub-bar clear the top floating toolbar.
+- **Non-truncating Android SAF write probe**: Changed `isProviderWritable(uri)` in `MainActivity.kt` from `openFileDescriptor(uri, "w")` (`O_TRUNC`) to `checkUriPermission` + `openFileDescriptor(uri, "rw")` (`O_RDWR`).
+
+---
+
+## 2026-11-20 — Liquid Glass Redesign, Concept A Branding & Zero-Freeze Bookmark Fix
+
+### Fixed
+- **Bookmark "Set to Current Page" freeze & reliability bug (Windows & Android)**: Eliminated whole-PDF memory reads and `PdfViewer` reloads on destination updates. Destinations now read live `controller.pageNumber`, validate bounds, update in memory in `<5 ms`, persist atomically in SQLite schema v4 (`bookmark_overrides`), navigate deterministically without jumping to page 1, and batch-embed into PDF bytes on explicit Save / Save Copy / Save As.
+- **Stable bookmark tree identities**: Removed destination page from `BookmarkTreeState` stable node IDs so reassigning a destination never resets a folder's expanded/collapsed state.
+
+### Added
+- **Concept A — Lumina Fold brand identity**: New vector `LuminaFoldMark` & `ReadoraWordmark`, regenerated Flutter brand PNGs, Windows multi-resolution `app_icon.ico`, Android legacy & adaptive launcher icons (`mipmap-anydpi-v26`), updated splash colors, and About Readora dialog.
+- **4-tier Apple Liquid Glass design system**: Implemented `GlassTier.clear`, `frosted`, `sheet`, and `ambient` (plus `GlassMode.solid`), `GlassBubble`, `GlassDialog`, and unified Liquid Glass styling across Library, Reader, Toolbar, Bookmark Panel, Bubbles, Search, Markup, Dialogs, Menus, Tooltips, and Empty States while keeping PDF pages unblurred and uncolored.
+- **Movable, 4-edge dockable & collapsible reading toolbar**: Drag handle supports docking to Top, Bottom, Left, Right (horizontal/vertical layout adaptation) or free-floating with gentle edge snap, plus collapsing to an independent draggable **Toolbar Bubble**, zoom percentage indicator, and direct Light/Dark theme switch.
+- **Floating bookmark panel & bubble upgrades**: Independent draggable **Bookmark Bubble**, outside-click dismissal to bubble, `A- / A+` persistent font-size control (`XS`–`XL`) with layout-safe indentation capping, persisted scroll position, and independent `BookmarkAutoHideController`.
+- **Android two-tap clean-reading mode**: Dedicated `CleanReadingController` wired to `PdfViewerParams.onGeneralTap` (first tap hides all UI preserving exact snapshot; second tap restores verbatim; distinct from ordinary auto-hide).
+- **Performance optimizations**: Added `RepaintBoundary` isolation around `PdfViewer` and `GlassSurface`.

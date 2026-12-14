@@ -1,0 +1,62 @@
+READORA 2.0 — SOURCE PORTABILITY & TWO-MACHINE TRANSFER GUIDE
+=============================================================
+
+1. Transferring the Project to Another Windows PC
+   - Copy the `D:\Projects\REDORA\Readora` folder (or archive it to a `.zip`,
+     excluding `export\Backups\`, `Readora-Source\build\`,
+     `Readora-Source\.dart_tool\`, `Readora-Source\android\.gradle\`,
+     `Readora-Source\android\local.properties`, and
+     `Readora-Source\android\key.properties`).
+   - Extract to a short local path without OneDrive sync, e.g. `D:\Readora`
+     or `C:\Readora`.
+
+2. Required Toolchain on the Target PC
+   - Flutter 3.50.0 (stable) / Dart 3.14.0
+   - Visual Studio 2022 with "Desktop development with C++" and Windows 10/11 SDK
+   - Android SDK (API 35/36, build-tools 35/36) and JDK 17+
+
+3. Environment & Dependency Setup on the Target PC
+   Open PowerShell in the project root (`D:\Projects\REDORA\Readora` or `C:\Readora`):
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File .\Scripts\Check-Environment.ps1
+   powershell -ExecutionPolicy Bypass -File .\Scripts\Setup-Dependencies.ps1
+   ```
+
+   (`flutter pub get` inside `Readora-Source` automatically regenerates
+   `Readora-Source\android\local.properties` with the target PC's local
+   `flutter.sdk` and `sdk.dir` paths.)
+
+4. Running Automated Verification on the Target PC
+   ```powershell
+   Set-Location .\Readora-Source
+   dart format --output=none --set-exit-if-changed lib test integration_test
+   flutter analyze
+   flutter test
+   powershell -ExecutionPolicy Bypass -File .\tooling\Run-IsolatedTests.ps1
+   flutter test integration_test -d windows
+   ```
+
+5. Building Windows & Android Releases on the Target PC
+   - Windows Release (`export\Release\Windows\Readora.exe`):
+     ```powershell
+     Set-Location ..
+     powershell -ExecutionPolicy Bypass -File .\Scripts\Build-Windows.ps1
+     ```
+   - Android Production Release (`export\Release\Android\Readora-release.apk` & `.aab`):
+     Create `Readora-Source\android\key.properties` from
+     `Readora-Source\android\key.properties.example` pointing `storeFile` at
+     your upload keystore (never commit `key.properties` or `*.jks`), then run:
+     ```powershell
+     powershell -ExecutionPolicy Bypass -File .\Scripts\Build-Android.ps1
+     ```
+   - Android Side-by-Side Device Verification APK (`com.readora.app.verification`,
+     when the production keystore is offline):
+     ```powershell
+     Set-Location .\Readora-Source
+     $env:READORA_VERIFICATION = "true"
+     $env:ORG_GRADLE_PROJECT_readoraVerification = "true"
+     flutter build apk --release
+     Remove-Item Env:READORA_VERIFICATION, Env:ORG_GRADLE_PROJECT_readoraVerification -ErrorAction SilentlyContinue
+     Copy-Item build\app\outputs\flutter-apk\app-release.apk ..\export\Release\Android\Readora-verification.apk -Force
+     ```

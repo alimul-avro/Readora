@@ -1,0 +1,5 @@
+# The generated test copies use relative imports into ../../lib on purpose and
+# are not part of the Flutter package. Exclude them from `flutter analyze`.
+analyzer:
+  exclude:
+    - test/**

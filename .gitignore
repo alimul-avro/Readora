@@ -1,0 +1,31 @@
+# Readora Workspace Root .gitignore
+
+# Local scratch & session folders
+.cloud-attachments/
+.freebuff/
+.tmp-shots/
+.tooling/
+
+# Local release backups, release binaries & build caches
+export/Backups/
+export/Release/
+**/build/
+**/.dart_tool/
+**/.gradle/
+**/.flutter-plugins-dependencies
+**/ephemeral/
+
+# Signing secrets & machine-specific SDK paths (never commit)
+**/key.properties
+**/local.properties
+*.jks
+*.keystore
+*.p12
+*.pfx
+
+# IDE & OS files
+.idea/
+*.iml
+.DS_Store
+Thumbs.db
+*.log

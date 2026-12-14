@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Readora Concept A (Lumina Fold) Liquid Glass dark palette. -->
+    <color name="brand_background">#090C12</color>
+    <color name="brand_primary">#4F8BFF</color>
+</resources>
