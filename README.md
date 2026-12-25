@@ -33,15 +33,13 @@
 
 ---
 
-## Preview
+## Preview — design-proposal mockups
 
 | Windows — Dark | Windows — Light |
 | :---: | :---: |
 | ![Readora on Windows in dark mode](Design-Proposal/03-windows-dark-mode.jpg) | ![Readora on Windows in light mode](Design-Proposal/02-windows-light-mode.jpg) |
 | **Android — Light & Dark** | **Floating bubbles & clean reading** |
 | ![Readora on Android in light and dark mode](Design-Proposal/05-android-mobile-light-dark.jpg) | ![Floating bubbles, expanded toolbar, and clean reading mode](Design-Proposal/04-floating-bubbles-and-states.jpg) |
-
-<sub>Preview images from the Readora design proposal.</sub>
 
 ---
 
@@ -56,9 +54,8 @@ Get the newest build from **[GitHub Releases](https://github.com/alimul-avro/Rea
 3. Run `Readora.exe`. No installer or admin rights are needed.
 
 - Drag PDFs onto the window to open them, or pass file paths as arguments.
-- To make Readora easy to pick for PDFs, right-click a PDF, choose **Open with → Choose another app**, and select `Readora.exe`. From a repo clone you can also run `Scripts/Register-Readora-PDF.ps1` for a per-user association (no admin rights; Windows still controls the default app).
+- To make Readora easy to pick for PDFs, right-click a PDF, choose **Open with → Choose another app**, and select `Readora.exe`. From a repo clone you can also run `.\Scripts\Register-Readora-PDF.ps1 -ExecutablePath "C:\path\to\Readora.exe"` to register Readora as a per-user Open With option (no admin rights; Windows still controls the default app).
 - Windows may show a SmartScreen warning for this unsigned build. Choose **More info → Run anyway** if you trust the download.
-- Readora checks for a newer GitHub release on startup and can update itself on Windows.
 
 ### Android 7.0+
 
@@ -68,7 +65,6 @@ Get the newest build from **[GitHub Releases](https://github.com/alimul-avro/Rea
 
 - Open PDFs from Files, Downloads, Drive, or the share menu: **Open with Readora** or **Share → Readora**.
 - The APK is signed for release. If you installed an older debug build with the same app ID, uninstall it first.
-- Update checks open the newest APK download in your browser.
 
 <details>
 <summary><strong>Verify your download (SHA-256)</strong></summary>
@@ -96,15 +92,15 @@ Readora is built for long reading sessions. It opens local PDFs fast, remembers 
 
 - **Truly offline-first.** Your library, reading position, bookmarks, annotations, and settings live in a local SQLite database on your device.
 - **A bookmark organizer, not just a list.** Drag bookmarks to reorder, nest, or unnest them. Move whole branches, multi-select, cut and paste, and undo or redo up to 50 steps. Set a bookmark to the current page instantly and save the edited outline back into the PDF.
-- **Markup that travels with the PDF.** Draw rectangles, circles, and lines in five quick colors (plus custom swatches), adjust stroke width and opacity, and export a copy with standard PDF annotations. Shapes stay editable in the app and are saved as you work.
+- **Markup that travels with the PDF.** Draw rectangles, circles, and lines in five quick colors (plus custom swatches), choose a 1–8 pt stroke width, and export a copy with standard PDF annotations. Shapes are saved in the app as you work and can be selected, deleted, or undone.
 - **Read the way you like.** Set PDF brightness from 45% to 135% and pick Normal, Smart Dark, Inverted, Warm, or Grayscale display filters. Rotate, zoom, go full-screen, or use Android's two-tap clean reading mode. Filters change only your view; the PDF file is not touched.
-- **Tabs on both platforms. Real windows on Windows.** Keep several PDFs open in reorderable tabs and restore your last session after a restart. On Windows, Window Mode gives each PDF its own native window with separate state.
+- **Tabs on both platforms. Real windows on Windows.** Keep several PDFs open in tabs — drag-reorderable on Windows, with a compact switcher on Android — and restore your last session after a restart. On Windows, Window Mode gives each PDF its own native window with separate state.
 - **Built-in file explorer.** Browse files without leaving Readora: Windows drives plus Desktop, Documents, and Downloads, or Android folders you authorize through the system picker. Back/forward history, sorting, live filter, file sizes, and dates are included.
 - **Safe saving.** Save changes back to the current PDF with backup and rollback on Windows, or use Save As / Save a Copy at any time. Original files are checked before replacement, and encrypted or digitally signed PDFs are refused for outline and markup edits.
 - **Native PDF integration.** On Windows: `.pdf` association helpers, drag-and-drop, file arguments, single-instance activation, and warm-start forwarding. On Android: Open with and Share targets with streaming `content://` handling and scoped Storage Access Framework permissions (no broad storage access).
 - **Fast with large documents.** PDFium rendering, file-backed streaming instead of loading whole PDFs into memory, a 64 MB decoded-image cache cap, and buffer release for inactive tabs. Text search, reading history (Back/Forward and `Alt+←` / `Alt+→` on Windows), and a Document Information inspector are built in.
 - **Polished notifications.** A Liquid Glass capsule for errors, warnings, progress, and actions, with priority queuing, swipe or tap to dismiss, and a 50-item history.
-- **Keeps itself current.** Readora checks the latest GitHub release and installs Windows updates in one click.
+- **Keeps itself current.** Readora checks GitHub Releases on startup. On Windows, update in one click; on Android, the newest APK opens in your browser.
 
 ### Windows and Android at a glance
 
@@ -152,7 +148,7 @@ Readora is built for long reading sessions. It opens local PDFs fast, remembers 
 - **`pdf_document` and `pdf_cos`** write outline and markup changes as incremental PDF updates in background isolates.
 - **Drift and SQLite in WAL mode** store the library, reading state, bookmarks, annotations, and workspace tabs.
 - **Riverpod** manages app state; native Win32 and Kotlin host code handle OS integration.
-- **GitHub Actions** builds and signs both downloads from every version tag on clean runners, without Actions artifacts or caches.
+- **GitHub Actions** builds both downloads and signs the Android APK from every version tag on clean runners, without Actions artifacts or caches.
 
 ---
 
