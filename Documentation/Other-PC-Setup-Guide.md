@@ -254,8 +254,8 @@ keyPassword=<private>
 ```
 
 Use forward slashes or escaped backslashes; a single backslash is an escape
-character in `.properties` files. `key.properties` and `*.jks` are git-ignored;
-never commit, zip or share them. A release build without a complete
+character in `.properties` files. `key.properties`, `*.p12`, `*.jks` and
+`*.keystore` are git-ignored; never commit, zip or share them. A release build without a complete
 `key.properties` stops with `Release signing is not configured: ...` from the
 `readoraCheckReleaseSigning` Gradle task and never uses the debug key.
 

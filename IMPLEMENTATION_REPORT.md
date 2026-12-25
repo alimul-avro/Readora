@@ -2,6 +2,11 @@
 
 Date: **2026-11-25 14:20**
 
+> **Update (2026-12-25):** The old `D:\Readora-Signing\readora-upload-key.jks`
+> fingerprint noted in this report is superseded. Current release signing for
+> GitHub Actions is documented in
+> [Documentation/RELEASE-SIGNING-AND-KEYSTORE-BACKUP.md](Documentation/RELEASE-SIGNING-AND-KEYSTORE-BACKUP.md).
+
 ---
 
 ## 1. Executive Summary

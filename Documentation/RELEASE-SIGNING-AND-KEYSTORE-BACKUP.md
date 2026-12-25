@@ -74,13 +74,15 @@ Losing the keystore or its passwords means future APK updates cannot use the
 same `app.readora.readora` identity. Android then refuses to install an update
 over the old app; users would have to uninstall and reinstall.
 
-- Keep at least three copies on two kinds of media at separate locations.
+- The local backup folder is restricted to your Windows user account.
+- Keep at least three copies on two kinds of media at separate locations,
+  including one copy off this computer.
 - Back up the `.p12` file and the credentials file together, or the key is
-  unusable.
+  unusable. Also store the password in a password manager.
 - Do not commit either file to a repository, attach it to a release, or send
   it in chat.
 - Test the backup once: restore both files on a clean machine and run
-  `keytool -list -v -keystore readora-upload-key.p12 -alias readora-upload`.
+  `keytool -list -v -keystore readora-upload-key.p12 -alias readora-upload --storetype PKCS12`.
 
 ## 5. Rotating the key
 

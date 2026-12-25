@@ -4,6 +4,12 @@ Date: 2026-11-19
 Host: Windows 11 (10.0.26300, "26H2"), x64, on `D:\Projects\REDORA\Readora`
 Package under test: `Readora-Source/` (transferred source, unmodified architecture)
 
+> **Update (2026-12-25):** This report is kept as historical evidence. The old
+> Android signing key it mentions (`readora-upload-key.jks`, fingerprint
+> `07AD:AE:D5…`) was not available on this machine and is superseded. Current
+> release signing for GitHub Actions is documented in
+> [RELEASE-SIGNING-AND-KEYSTORE-BACKUP.md](RELEASE-SIGNING-AND-KEYSTORE-BACKUP.md).
+
 > **Honesty statement.** Every result below comes from a command that actually ran
 > on this machine. Things that were **not** executed are listed as `NOT TESTED` or
 > `BLOCKED` with the exact reason. No test was skipped, weakened or faked, no
