@@ -1,141 +1,91 @@
 # Release signing and keystore backup
 
 This document describes the signing identity used for Readora's Android
-releases on this machine. It records **where** the key lives and **how** to use
-it. It deliberately contains no passwords and no private key material.
+release APK and how the GitHub Actions release workflow uses it. It contains
+no passwords and no private key material.
 
 ## 1. The key that exists
 
 | Item | Value |
 |---|---|
-| Keystore file | `D:\Readora-Signing\readora-upload-key.jks` |
-| Credentials file (private) | `D:\Readora-Signing\KEYSTORE-CREDENTIALS.txt` |
+| GitHub Actions secrets | `READORA_KEYSTORE_BASE64`, `READORA_KEYSTORE_PASSWORD`, `READORA_KEY_ALIAS`, `READORA_KEY_PASSWORD` |
+| Local backup keystore | `D:\Readora-Signing\readora-upload-key.p12` |
+| Local credentials file (private) | `D:\Readora-Signing\KEYSTORE-CREDENTIALS.txt` |
 | Alias | `readora-upload` |
+| Keystore type | PKCS12 |
 | Key algorithm | RSA, 4096-bit |
 | Certificate signature algorithm | SHA384withRSA |
-| Validity | 10,000 days — 2026-11-19 → 2054-04-06 |
+| Validity | 10,000 days (2026-12-25 to 2054-05-11) |
 | Distinguished name | `CN=Readora Upload, OU=Readora, O=Readora, L=Local, ST=Local, C=IN` |
-| Public certificate SHA-256 | `07:AD:AE:D5:19:26:1B:72:3F:0C:5E:D6:2C:47:CA:65:DF:87:8E:35:28:30:C0:75:F8:87:64:30:1E:7D:C1:07` |
+| Public certificate SHA-256 | `CC:EB:25:EC:54:19:BB:C0:9D:43:BD:2F:77:55:36:F1:8A:4D:A2:32:16:12:AB:56:31:EC:9F:26:1F:78:64:3E` |
 
-The keystore is **outside the project folder**. It was generated with the
-project's JDK 17 `keytool`; Android accepts the resulting SHA-256/4096-bit
-identity (`apksigner` verification results are in
-`FINAL-VERIFICATION-REPORT.md`).
+This key was generated on 2026-12-25 for GitHub Actions release builds. The
+earlier `.jks` file described in older notes is not present on this PC, and no
+signed release APK had been published before this key.
 
-The password is a 48-character randomly generated string stored only in the
-credentials file above and in `android/key.properties` (git-ignored). It was
-never printed to a build log, source file, documentation file or chat.
+The passwords are stored only in the credentials file and in GitHub Actions
+secrets. They are never printed to a build log or committed to the repository.
 
-## 2. How Gradle consumes it
+## 2. How GitHub Actions consumes it
 
-`android/key.properties` (not committed) holds four entries:
+`.github/workflows/release.yml` runs the Android job on `ubuntu-latest` with
+JDK 17 and Flutter 3.50.0:
+
+1. It decodes `READORA_KEYSTORE_BASE64` into `$RUNNER_TEMP/readora-upload-key.p12`.
+2. It writes `Readora-Source/android/key.properties` from the four secrets.
+3. It builds `flutter build apk --release` and checks the result with
+   `apksigner verify --print-certs` and `aapt2 dump badging`. The certificate
+   digest must match the SHA-256 value above, and the package must be
+   `app.readora.readora` with the expected version.
+4. It uploads `Readora-v<version>-android.apk` directly to the GitHub release.
+   No Actions artifacts or caches are used.
+
+The workflow runs only on `v*` tags and manual `workflow_dispatch` runs.
+Secrets are not passed to workflows triggered by pull requests from forks.
+
+## 3. Local signed builds
+
+Copy the keystore and credentials from the backup, then create
+`Readora-Source/android/key.properties` (git-ignored):
 
 ```properties
-storeFile=D:/Readora-Signing/readora-upload-key.jks
-storePassword=<private>
+storeFile=D:/Readora-Signing/readora-upload-key.p12
+storePassword=<from KEYSTORE-CREDENTIALS.txt>
 keyAlias=readora-upload
-keyPassword=<private>
+keyPassword=<from KEYSTORE-CREDENTIALS.txt>
 ```
 
-`android/app/build.gradle.kts` loads this file, creates the `release` signing
-config from it, and applies it to the `release` build type. Debug builds keep
-using the debug key, so `flutter run`/`flutter build apk --debug` still work.
+Use forward slashes (or escaped backslashes) in `.properties` files. The
+`readoraCheckReleaseSigning` Gradle task fails a local release build when
+`key.properties` is missing or incomplete, so release builds never silently
+fall back to the debug key.
 
-A guard task, `readoraCheckReleaseSigning` (wired to `preReleaseBuild`), fails
-release builds with an actionable message when:
-
-- `android/key.properties` is missing, or
-- any of the four entries is blank, or
-- the `storeFile` path does not exist.
-
-Release builds therefore never fall back silently to the debug key. The guard
-was added alongside the existing signing block; no previous signing setting was
-overwritten.
-
-`.gitignore` already ignored `android/key.properties`, `*.jks` and
-`*.keystore` before this work; the entries were verified and left in place.
-This workspace currently has no `.git` directory, so there is nothing staged to
-expose, but the ignore rules are correct for when it is committed.
-
-## 3. Build a signed release
+Verify a local APK with:
 
 ```powershell
-cd D:\Projects\REDORA\Readora\Readora-Source
-flutter clean
-flutter pub get
-flutter analyze
-flutter test
-flutter build apk --release
-flutter build appbundle --release
+apksigner verify --print-certs build\app\outputs\flutter-apk\app-release.apk
 ```
 
-Outputs:
+The printed certificate SHA-256 digest must match the value in section 1.
 
-- `build\app\outputs\flutter-apk\app-release.apk`
-- `build\app\outputs\bundle\release\app-release.aab`
+## 4. Backing up the key
 
-Verify before distributing (replace `<build-tools>` with `36.1.0`):
+Losing the keystore or its passwords means future APK updates cannot use the
+same `app.readora.readora` identity. Android then refuses to install an update
+over the old app; users would have to uninstall and reinstall.
 
-```powershell
-$bt = "$env:ANDROID_HOME\build-tools\36.1.0"
-& "$bt\apksigner.bat" verify --print-certs .\build\app\outputs\flutter-apk\app-release.apk
-& "$bt\aapt2.exe" dump badging .\build\app\outputs\flutter-apk\app-release.apk
-```
-
-`apksigner verify` must exit 0 and print the certificate digest matching the
-SHA-256 fingerprint above. `aapt2 dump badging` reports
-`package: name='app.readora.readora'`, the version name/code, the target SDK and
-the supported ABIs.
-
-Install on a phone (USB debugging enabled, no emulator):
-
-```powershell
-adb devices
-adb install -r .\build\app\outputs\flutter-apk\app-release.apk
-```
-
-## 4. Setting up signing on another PC
-
-1. Copy **both** `readora-upload-key.jks` and `KEYSTORE-CREDENTIALS.txt` from
-   the backup to the new machine (for example `D:\Readora-Signing\`). Use a
-   private, offline medium; never e-mail them.
-2. Install JDK 17 and confirm `keytool -list -v -keystore <path> -alias
-   readora-upload` accepts the password.
-3. Create `android\key.properties` in the project with the same four keys and
-   the new absolute path:
-
-   ```properties
-   storeFile=D:/Readora-Signing/readora-upload-key.jks
-   storePassword=<from the credentials file>
-   keyAlias=readora-upload
-   keyPassword=<from the credentials file>
-   ```
-
-   Use forward slashes (or `\\` escaped backslashes); a single backslash is an
-   escape character in `.properties` files.
-4. Run `flutter build apk --release` and confirm `apksigner verify
-   --print-certs` shows the same fingerprint as this machine. A different
-   fingerprint means the wrong keystore — stop, because Play would reject the
-   upload as a different app identity.
-
-## 5. Backing up the key (do this now)
-
-Losing this keystore means you can no longer publish updates to the existing
-`app.readora.readora` identity; it cannot be regenerated.
-
-- Keep **three** copies, on two different kinds of media, at two separate
-  physical locations (for example: encrypted USB drive, a password manager's
-  file attachment, and an offline disk).
-- Back up the `.jks` **and** the credentials file together, or the key is
+- Keep at least three copies on two kinds of media at separate locations.
+- Back up the `.p12` file and the credentials file together, or the key is
   unusable.
-- Store the password separately from the keystore where possible (for example
-  in a password manager entry) so one stolen bag does not yield both.
-- Do not place either file in this project, in `export/`, in a ZIP you share, in
-  chat, or in cloud folders synced to shared accounts.
-- If you use Play App Signing, also export and store the *upload key* only — the
-  app signing key stays with Google. This keystore is the upload key for the
-  current local release flow.
-- Test the backup once: on a clean machine, restore the two files and run
-  `keytool -list -v` to prove the password opens the store.
-- If the key is ever exposed, request an upload-key reset through the Play
-  Console rather than reusing a compromised key.
+- Do not commit either file to a repository, attach it to a release, or send
+  it in chat.
+- Test the backup once: restore both files on a clean machine and run
+  `keytool -list -v -keystore readora-upload-key.p12 -alias readora-upload`.
+
+## 5. Rotating the key
+
+If the key is lost or exposed, generate a new keystore, update all four
+GitHub Actions secrets, and bump the version. The Android job verifies the APK
+signature on every run. Announce the new signing identity in the release notes
+because existing installs must be uninstalled once before installing the newly
+signed APK.

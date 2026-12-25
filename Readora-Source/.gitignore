@@ -6,6 +6,7 @@ android/key.properties
 android/local.properties
 *.jks
 *.keystore
+*.p12
 
 # Miscellaneous
 *.class

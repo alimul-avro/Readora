@@ -1,5 +1,14 @@
 # Changelog — Readora
 
+## 2026-12-25 — Readora 1.0.2: Windows & Android GitHub Releases
+
+### Added
+- **GitHub Actions release pipeline (`.github/workflows/release.yml`)**: version tags (`v*`) build the Windows x64 portable zip and the signed Android release APK with Flutter 3.50.0, attach both files to the GitHub release with `SHA256SUMS.txt`, and publish only after both builds pass.
+- **Release signing in CI**: the Android release keystore is stored in GitHub Actions secrets and decoded on the runner. The APK is checked with `apksigner` and `aapt2` before upload.
+
+### Changed
+- **Version is `1.0.2+2`** in `pubspec.yaml`. The in-app update check and About dialog read the version from the `READORA_VERSION` build value (default `1.0.2`), so newer builds no longer report `1.0.0`.
+
 ## 2026-11-22 — Readora 2.0: Cross-Platform PDF Reader Upgrade, Hierarchical Bookmark Drag-and-Drop & Physical-Device Verification
 
 ### Added

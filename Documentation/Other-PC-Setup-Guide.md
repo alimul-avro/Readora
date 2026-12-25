@@ -232,16 +232,13 @@ app-support folder, not next to the executable.
 
 ## 14. Build Android APK and AAB
 
-### Create your private signing key (once)
+### Restore your private signing key (once)
 
-```powershell
-keytool -genkeypair -v -keystore D:\Readora-Signing\readora-upload-key.jks `
-  -alias readora-upload -keyalg RSA -keysize 4096 -validity 10000 `
-  -dname "CN=Readora Upload, OU=Readora, O=Readora, L=Local, ST=Local, C=IN"
-```
-
-Keep the keystore **outside the project** and back it up (see
-`RELEASE-SIGNING-AND-KEYSTORE-BACKUP.md`). Then:
+GitHub Actions builds and signs release APKs with the key stored in repository
+secrets. For local signed builds, copy the backup (`readora-upload-key.p12` and
+`KEYSTORE-CREDENTIALS.txt`) to `D:\Readora-Signing\`. Do not create a
+replacement key if the backup exists, because a different key cannot update an
+installed APK (see `RELEASE-SIGNING-AND-KEYSTORE-BACKUP.md`). Then:
 
 ```powershell
 cd C:\Readora\Readora-Transfer-Package\Readora-Source\android
@@ -250,7 +247,7 @@ notepad key.properties
 ```
 
 ```properties
-storeFile=D:/Readora-Signing/readora-upload-key.jks
+storeFile=D:/Readora-Signing/readora-upload-key.p12
 storePassword=<private>
 keyAlias=readora-upload
 keyPassword=<private>

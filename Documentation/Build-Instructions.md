@@ -68,31 +68,28 @@ required or configured.
 
 ## Android release signing
 
-1. Create a keystore outside the project (the reference machine uses
-   `D:\Readora-Signing\readora-upload-key.jks`, alias `readora-upload`, RSA 4096,
-   10,000 days):
+GitHub Actions builds and signs release APKs with the keystore stored in
+repository secrets (see `RELEASE-SIGNING-AND-KEYSTORE-BACKUP.md`). For a local
+signed build:
 
-   ```powershell
-   keytool -genkeypair -v -keystore D:\Readora-Signing\readora-upload-key.jks `
-     -alias readora-upload -keyalg RSA -keysize 4096 -validity 10000 `
-     -dname "CN=Readora Upload, OU=Readora, O=Readora, L=Local, ST=Local, C=IN"
-   ```
-
+1. Restore the backup keystore (`D:\Readora-Signing\readora-upload-key.p12`,
+   alias `readora-upload`, RSA 4096, 10,000 days) and its credentials file.
+   Do not create a replacement key if the backup exists.
 2. Copy `android\key.properties.example` to `android\key.properties`.
 3. Set `storeFile` (absolute path, forward slashes or escaped backslashes),
    `storePassword`, `keyAlias`, `keyPassword`:
 
    ```properties
-   storeFile=D:/Readora-Signing/readora-upload-key.jks
+   storeFile=D:/Readora-Signing/readora-upload-key.p12
    storePassword=<private>
    keyAlias=readora-upload
    keyPassword=<private>
    ```
 
-4. `android\key.properties`, `*.jks` and `*.keystore` are ignored by git. Never
-   commit, zip, screenshot or share them. Back the keystore up separately from
-   this package — losing it means losing the ability to update the app identity.
-   Full procedure: `RELEASE-SIGNING-AND-KEYSTORE-BACKUP.md`.
+4. `android\key.properties`, `*.p12`, `*.jks` and `*.keystore` are ignored by
+   git. Never commit, zip, screenshot or share them. Back the keystore up
+   separately from this package — losing it means losing the ability to update
+   the app identity. Full procedure: `RELEASE-SIGNING-AND-KEYSTORE-BACKUP.md`.
 5. The `readoraCheckReleaseSigning` Gradle task fails release builds with an
    explicit message when the file, an entry or the keystore path is missing, so
    a release can never be silently debug-signed.

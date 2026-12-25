@@ -49,6 +49,13 @@ import 'workspace/document_session.dart';
 import 'workspace/tab_bar.dart';
 import 'workspace/workspace_layout.dart';
 
+/// Version shown in the About dialog and used for update checks. The release
+/// workflow sets this from `pubspec.yaml` with `--dart-define=READORA_VERSION`.
+const String readoraAppVersion = String.fromEnvironment(
+  'READORA_VERSION',
+  defaultValue: '1.0.2',
+);
+
 /// Documents above this size skip the in-memory outline cross-check after an
 /// Android save; the host already proved the copy byte-identical by streaming
 /// SHA-256 while writing it.
@@ -138,7 +145,7 @@ class _ReadoraAppState extends State<ReadoraApp> {
       ),
       builder: (context, child) => AutoUpdateGate(
         repoName: 'Readora',
-        currentVersion: '1.0.0',
+        currentVersion: readoraAppVersion,
         child: child ?? const SizedBox.shrink(),
       ),
     );
@@ -1724,7 +1731,7 @@ class _ReaderScreenState extends State<ReaderScreen>
             ),
             const SizedBox(height: 16),
             Text(
-              'Version 1.0.0 · Liquid Glass Edition',
+              'Version $readoraAppVersion · Liquid Glass Edition',
               style: Theme.of(dialogContext).textTheme.labelLarge
                   ?.copyWith(fontWeight: FontWeight.w600),
             ),

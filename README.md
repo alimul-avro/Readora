@@ -8,9 +8,10 @@ An offline-first, cross-platform PDF reader for **Windows 10/11** and **Android*
 
 ## Downloads & Releases
 
-Ready-to-run builds are published under **[GitHub Releases](../../releases)**:
-- **Windows x64 Portable (`Readora-v1.0.0-win64-portable.zip`)** — Extract and run `Readora.exe` directly.
-- **Android Release APK (`Readora-v1.0.0-android.apk`)** — Signed release APK for Android devices.
+Ready-to-run builds are published under **[GitHub Releases](../../releases)** and built by GitHub Actions:
+- **Windows x64 Portable (`Readora-v1.0.2-win64-portable.zip`)** — Extract the zip and run `Readora.exe`.
+- **Android Release APK (`Readora-v1.0.2-android.apk`)** — Signed release APK for Android devices.
+- **`SHA256SUMS.txt`** — SHA-256 hashes for both downloads.
 
 ---
 

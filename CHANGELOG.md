@@ -1,5 +1,18 @@
 # Changelog — Readora
 
+## 2026-12-25 — Readora 1.0.2: Windows & Android GitHub Releases
+
+### Added
+- **GitHub Actions release pipeline (`.github/workflows/release.yml`)**: version tags (`v*`) build the Windows x64 portable zip on `windows-latest` and the signed Android release APK on `ubuntu-latest` with Flutter 3.50.0. Both files upload directly to the GitHub release, `SHA256SUMS.txt` is added, and the release is published only after both builds pass.
+- **Release signing in CI**: the Android release keystore is stored in GitHub Actions secrets (`READORA_KEYSTORE_BASE64`, `READORA_KEYSTORE_PASSWORD`, `READORA_KEY_ALIAS`, `READORA_KEY_PASSWORD`) and decoded on the runner. The APK is checked with `apksigner` and `aapt2` before upload.
+
+### Changed
+- **Version is `1.0.2+2`** in `Readora-Source/pubspec.yaml`. The in-app update check and About dialog read the version from the `READORA_VERSION` build value (default `1.0.2`), so newer builds no longer report `1.0.0`.
+- **Release downloads** now include both `Readora-v1.0.2-win64-portable.zip` and `Readora-v1.0.2-android.apk`.
+
+### Build notes
+- The release workflow uses no GitHub Actions artifacts and no Actions caches. Builds run on GitHub-hosted runners, and the files are stored as GitHub release assets, so the 500 MB Actions storage allowance is not used.
+
 ## 2026-11-25 — Readora 2.0: Android & Windows PDF View History Back/Forward Upgrade & Physical-Device Verification
 
 ### Added
