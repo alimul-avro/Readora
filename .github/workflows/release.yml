@@ -308,4 +308,10 @@ jobs:
             --latest \
             --title "Readora $TAG — Windows x64 & Android" \
             --notes-file "$notes"
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json name,isDraft,isLatest,url,publishedAt,assets --jq '{name, isDraft, isLatest, url, publishedAt, assets: [.assets[] | {name, size}]}'
+
+          latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')"
+          if [[ "$latest_tag" != "$TAG" ]]; then
+            echo "::error::Release $TAG is not marked latest; the latest release is $latest_tag."
+            exit 1
+          fi
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json name,isDraft,isPrerelease,url,publishedAt,assets --jq '{name, isDraft, isPrerelease, url, publishedAt, assets: [.assets[] | {name, size}]}'
