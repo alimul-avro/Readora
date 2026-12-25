@@ -53,7 +53,7 @@ import 'workspace/workspace_layout.dart';
 /// workflow sets this from `pubspec.yaml` with `--dart-define=READORA_VERSION`.
 const String readoraAppVersion = String.fromEnvironment(
   'READORA_VERSION',
-  defaultValue: '1.0.2',
+  defaultValue: '1.0.3',
 );
 
 /// Documents above this size skip the in-memory outline cross-check after an

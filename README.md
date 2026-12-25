@@ -1,64 +1,207 @@
-# Readora
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/alimul-avro/Readora/main/Readora-Source/assets/branding/app-icon-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/alimul-avro/Readora/main/Readora-Source/assets/branding/app-icon.png">
+    <img src="https://raw.githubusercontent.com/alimul-avro/Readora/main/Readora-Source/assets/branding/app-icon-dark.png" width="128" alt="Readora logo">
+  </picture>
+</p>
 
-**Your Reading. Your Way.**
+<h1 align="center">Readora</h1>
 
-An offline-first, cross-platform PDF reader for **Windows 10/11** and **Android** built with Flutter, Dart, PDFium (`pdfrx`), `pdf_document`, and Drift/SQLite, styled with the **Lumina Fold** brand identity and a 4-tier **Liquid Glass** interface.
+<p align="center">
+  <strong>Your Reading. Your Way.</strong><br>
+  A fast, private, offline-first PDF reader for <strong>Windows</strong> and <strong>Android</strong>.
+</p>
 
----
+<p align="center">
+  <a href="https://github.com/alimul-avro/Readora/releases/latest"><img src="https://img.shields.io/github/v/release/alimul-avro/Readora?style=flat-square&label=latest%20release&color=2563EB" alt="Latest release"></a>
+  <a href="https://github.com/alimul-avro/Readora/actions/workflows/release.yml"><img src="https://github.com/alimul-avro/Readora/actions/workflows/release.yml/badge.svg" alt="Build and Release workflow"></a>
+  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-2563EB?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10 and 11">
+  <img src="https://img.shields.io/badge/Android-7%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 7 and newer">
+  <img src="https://img.shields.io/badge/Flutter-3.50-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Built with Flutter 3.50">
+  <img src="https://img.shields.io/badge/Offline--first-local%20data-0F172A?style=flat-square" alt="Offline-first: your data stays on your device">
+</p>
 
-## Downloads & Releases
+<p align="center">
+  <a href="https://github.com/alimul-avro/Readora/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Windows-2563EB?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/alimul-avro/Readora/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-22C55E?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android"></a>
+</p>
 
-Ready-to-run builds are published under **[GitHub Releases](../../releases)** and built by GitHub Actions:
-- **Windows x64 Portable (`Readora-v1.0.2-win64-portable.zip`)** — Extract the zip and run `Readora.exe`.
-- **Android Release APK (`Readora-v1.0.2-android.apk`)** — Signed release APK for Android devices.
-- **`SHA256SUMS.txt`** — SHA-256 hashes for both downloads.
-
----
-
-## Key Features
-
-- **Native OS PDF Integration**
-  - **Windows**: Per-user `.pdf` registration (`Scripts/Register-Readora-PDF.ps1` / `Unregister-Readora-PDF.ps1`), Open With & Default Apps support, full Unicode/space/UNC CLI activation, and single-instance warm-start (`WM_COPYDATA`).
-  - **Android**: `ACTION_VIEW` & `ACTION_SEND` PDF intent filters with streaming Storage Access Framework (SAF) `content://` handling.
-- **Multi-Document Workspaces**
-  - **Tab Mode** (Windows & Android): Independent per-document sessions, drag-reorderable tabs, unsaved/read-only indicators, deduplication, and SQLite v5 tab restoration across restarts.
-  - **Genuine Native Window Mode** (Windows): Separate native Win32 windows per PDF (`--new-window`), independent save/reading state, document-specific titles (`Document.pdf — Readora`), and WAL-mode SQLite concurrency.
-- **Adobe Acrobat-Style Bookmark Reorganization & Safe Saving**
-  - Custom pointer-based hierarchical drag-and-drop (before, after, nest under parent, root-level unnest, multi-selection, cut/paste, undo/redo, and a persistent Drag & Drop toggle button in the Bookmark Panel header).
-  - Instant `<5 ms` *Set to Current Page* via SQLite `bookmark_overrides`.
-  - Reliable **Save** (Windows PDFium-handle-detach verified replacement with timestamped backup & rollback; Android SAF in-place write when provider grants write permission) alongside **Save As / Save a Copy**.
-- **Built-In Mini File Explorer**
-  - Floating Liquid Glass folder browser for Windows drives/Desktop/Documents/Downloads and Android SAF authorized folders with independent Back/Forward history, search filter, file sizes, and modified dates.
-- **Reading Display & Filters**
-  - Viewport-only PDF brightness slider (`45%–135%`) and reading modes (**Normal**, **Smart Dark**, **Inverted**, **Warm**, **Grayscale**) without altering app UI or saved PDF files.
-- **Dynamic Floating Notifications**
-  - Liquid Glass top notification capsule with priority queuing, swipe/tap dismissal, action buttons, and persistent notification history.
-- **Performance & Product Polish**
-  - File-backed streaming (zero whole-PDF Java/Dart heap reads), 64 MB PDFium decoded image cache cap, inactive-tab buffer release, Performance Diagnostics, case-sensitive text search, Document Information inspector, shape markup with PDF export, and Android two-tap clean-reading mode.
+<p align="center">
+  <sub>Windows x64 portable zip &nbsp;·&nbsp; Signed Android APK &nbsp;·&nbsp; SHA-256 checksums on every release</sub>
+</p>
 
 ---
 
-## Documentation Index
+## Preview
 
-| Document | Topic |
-|---|---|
-| [BUILD_AND_INSTALL.md](BUILD_AND_INSTALL.md) | Prerequisites, Windows/Android build scripts, and installation |
-| [CODEBASE_GUIDE.md](CODEBASE_GUIDE.md) | Central source map, feature-to-file index, data flow, and SQLite schema |
-| [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md) | Developer setup, workflows, and architecture |
-| [TEST_REPORT.md](TEST_REPORT.md) | Automated & isolated test verification results |
-| [IMPLEMENTATION_REPORT.md](IMPLEMENTATION_REPORT.md) | Implementation summary and verification ledger |
-| [CHANGELOG.md](CHANGELOG.md) | Release notes and change history |
+| Windows — Dark | Windows — Light |
+| :---: | :---: |
+| ![Readora on Windows in dark mode](Design-Proposal/03-windows-dark-mode.jpg) | ![Readora on Windows in light mode](Design-Proposal/02-windows-light-mode.jpg) |
+| **Android — Light & Dark** | **Floating bubbles & clean reading** |
+| ![Readora on Android in light and dark mode](Design-Proposal/05-android-mobile-light-dark.jpg) | ![Floating bubbles, expanded toolbar, and clean reading mode](Design-Proposal/04-floating-bubbles-and-states.jpg) |
+
+<sub>Preview images from the Readora design proposal.</sub>
 
 ---
 
-## Quick Start
+## Download & install
+
+Get the newest build from **[GitHub Releases](https://github.com/alimul-avro/Readora/releases/latest)**. Each release includes a Windows x64 portable zip, a signed Android APK, and `SHA256SUMS.txt`.
+
+### Windows 10 / 11 (x64, portable)
+
+1. Download `Readora-v<version>-win64-portable.zip`.
+2. Extract the **whole zip** to a folder you like. Keep `Readora.exe`, the DLLs, and the `data` folder together.
+3. Run `Readora.exe`. No installer or admin rights are needed.
+
+- Drag PDFs onto the window to open them, or pass file paths as arguments.
+- To make Readora easy to pick for PDFs, right-click a PDF, choose **Open with → Choose another app**, and select `Readora.exe`. From a repo clone you can also run `Scripts/Register-Readora-PDF.ps1` for a per-user association (no admin rights; Windows still controls the default app).
+- Windows may show a SmartScreen warning for this unsigned build. Choose **More info → Run anyway** if you trust the download.
+- Readora checks for a newer GitHub release on startup and can update itself on Windows.
+
+### Android 7.0+
+
+1. Download `Readora-v<version>-android.apk`.
+2. Open the APK. If Android asks, allow your browser or file manager to install unknown apps.
+3. Install and open Readora.
+
+- Open PDFs from Files, Downloads, Drive, or the share menu: **Open with Readora** or **Share → Readora**.
+- The APK is signed for release. If you installed an older debug build with the same app ID, uninstall it first.
+- Update checks open the newest APK download in your browser.
+
+<details>
+<summary><strong>Verify your download (SHA-256)</strong></summary>
+
+<br>
+
+Every release page includes `SHA256SUMS.txt` with the hashes of both files.
 
 ```powershell
-# Run static analysis & tests
-powershell -ExecutionPolicy Bypass -File .\Scripts\Run-Analysis.ps1
-powershell -ExecutionPolicy Bypass -File .\Scripts\Run-Tests.ps1
-
-# Build Windows & Android release binaries
-powershell -ExecutionPolicy Bypass -File .\Scripts\Build-Windows.ps1
-powershell -ExecutionPolicy Bypass -File .\Scripts\Build-Android.ps1
+Get-FileHash .\Readora-v<version>-win64-portable.zip -Algorithm SHA256
+Get-FileHash .\Readora-v<version>-android.apk -Algorithm SHA256
 ```
+
+Compare each output with the matching line in `SHA256SUMS.txt`.
+
+</details>
+
+---
+
+## Why Readora?
+
+Readora is built for long reading sessions. It opens local PDFs fast, remembers where you stopped, lets you reorganize bookmarks and mark up pages without leaving the document, and keeps your library on your device. No account, no cloud, no sign-in.
+
+### Highlights
+
+- **Truly offline-first.** Your library, reading position, bookmarks, annotations, and settings live in a local SQLite database on your device.
+- **A bookmark organizer, not just a list.** Drag bookmarks to reorder, nest, or unnest them. Move whole branches, multi-select, cut and paste, and undo or redo up to 50 steps. Set a bookmark to the current page instantly and save the edited outline back into the PDF.
+- **Markup that travels with the PDF.** Draw rectangles, circles, and lines in five quick colors (plus custom swatches), adjust stroke width and opacity, and export a copy with standard PDF annotations. Shapes stay editable in the app and are saved as you work.
+- **Read the way you like.** Set PDF brightness from 45% to 135% and pick Normal, Smart Dark, Inverted, Warm, or Grayscale display filters. Rotate, zoom, go full-screen, or use Android's two-tap clean reading mode. Filters change only your view; the PDF file is not touched.
+- **Tabs on both platforms. Real windows on Windows.** Keep several PDFs open in reorderable tabs and restore your last session after a restart. On Windows, Window Mode gives each PDF its own native window with separate state.
+- **Built-in file explorer.** Browse files without leaving Readora: Windows drives plus Desktop, Documents, and Downloads, or Android folders you authorize through the system picker. Back/forward history, sorting, live filter, file sizes, and dates are included.
+- **Safe saving.** Save changes back to the current PDF with backup and rollback on Windows, or use Save As / Save a Copy at any time. Original files are checked before replacement, and encrypted or digitally signed PDFs are refused for outline and markup edits.
+- **Native PDF integration.** On Windows: `.pdf` association helpers, drag-and-drop, file arguments, single-instance activation, and warm-start forwarding. On Android: Open with and Share targets with streaming `content://` handling and scoped Storage Access Framework permissions (no broad storage access).
+- **Fast with large documents.** PDFium rendering, file-backed streaming instead of loading whole PDFs into memory, a 64 MB decoded-image cache cap, and buffer release for inactive tabs. Text search, reading history (Back/Forward and `Alt+←` / `Alt+→` on Windows), and a Document Information inspector are built in.
+- **Polished notifications.** A Liquid Glass capsule for errors, warnings, progress, and actions, with priority queuing, swipe or tap to dismiss, and a 50-item history.
+- **Keeps itself current.** Readora checks the latest GitHub release and installs Windows updates in one click.
+
+### Windows and Android at a glance
+
+| | Windows 10 / 11 (x64) | Android 7.0+ |
+| --- | --- | --- |
+| Package | Portable zip, no installer | Signed release APK |
+| Workspace | Tab Mode or native Window Mode | Tabs with a compact switcher |
+| Opening PDFs | Open dialog, drag and drop, file arguments, Open With | Open with, Share, system file picker (SAF) |
+| File browsing | Drives, Desktop, Documents, Downloads | Authorized SAF folders |
+| Extras | Keyboard shortcuts, multi-window, full-screen | Two-tap clean reading mode |
+
+<details>
+<summary><strong>Windows keyboard shortcuts</strong></summary>
+
+<br>
+
+| Shortcut | Action |
+| --- | --- |
+| `Ctrl+O` | Open PDF |
+| `Ctrl+S` | Save changes into the current PDF |
+| `Ctrl+Shift+S` | Save a copy / Save as |
+| `Ctrl+B` | Add or remove a bookmark on the current page |
+| `Shift+B` | Open or collapse the bookmark panel |
+| `Ctrl+F` | Search inside the PDF |
+| `Ctrl+H` | Toggle markup tools |
+| `Ctrl++` / `Ctrl+-` / `Ctrl+0` | Zoom in / out / reset |
+| `←` / `PageUp`, `→` / `PageDown` | Previous / next page |
+| `Home` / `End` | First / last page |
+| `Alt+←` / `Alt+→` | Back / forward in reading history |
+| `R` / `Shift+R` | Rotate clockwise / counter-clockwise 90° |
+| `F11` | Toggle full-screen |
+| `Ctrl+X` / `Ctrl+V` | Cut / paste selected bookmarks (bookmark panel open) |
+| `Ctrl+Z` / `Ctrl+Y` | Undo / redo markup or bookmark move |
+| `Delete` / `Backspace` | Delete the selected markup shape |
+| `Esc` | Step back: clean reading → explorer → search → markup → full-screen → bookmark panel |
+
+</details>
+
+---
+
+## Built with
+
+- **Flutter 3.50 and Dart 3.14** keep one UI codebase for Windows and Android.
+- **PDFium via `pdfrx`** renders pages, with a bounded decoded-image cache.
+- **`pdf_document` and `pdf_cos`** write outline and markup changes as incremental PDF updates in background isolates.
+- **Drift and SQLite in WAL mode** store the library, reading state, bookmarks, annotations, and workspace tabs.
+- **Riverpod** manages app state; native Win32 and Kotlin host code handle OS integration.
+- **GitHub Actions** builds and signs both downloads from every version tag on clean runners, without Actions artifacts or caches.
+
+---
+
+## Documentation
+
+| Guide | What it covers |
+| --- | --- |
+| [BUILD_AND_INSTALL.md](BUILD_AND_INSTALL.md) | Requirements, build commands, and install steps |
+| [CODEBASE_GUIDE.md](CODEBASE_GUIDE.md) | Source map, feature-to-file index, and SQLite schema |
+| [DEVELOPER_GUIDE.md](DEVELOPER_GUIDE.md) | Developer setup, workflows, and architecture |
+| [CHANGELOG.md](CHANGELOG.md) | Release history and change notes |
+| [Documentation/RELEASE-SIGNING-AND-KEYSTORE-BACKUP.md](Documentation/RELEASE-SIGNING-AND-KEYSTORE-BACKUP.md) | Android release signing and CI secrets |
+| [Readora-Source/docs/](Readora-Source/docs/) | Platform PDF integration, saving and recovery, multi-window, Mini Explorer, reading modes, performance, notifications, and shortcuts |
+
+More engineering notes live in [Readora-Source/README.md](Readora-Source/README.md).
+
+---
+
+## Build from source
+
+The app lives in [`Readora-Source/`](Readora-Source/).
+
+**Requirements:** Flutter 3.50.0 (Dart 3.14), Visual Studio 2022 with **Desktop development with C++** for Windows, Android SDK with JDK 17 for Android, and a release keystore for signed APKs.
+
+```powershell
+cd Readora-Source
+flutter pub get
+flutter analyze
+flutter test
+
+# Windows release
+flutter build windows --release
+
+# Android release (requires android/key.properties)
+flutter build apk --release
+```
+
+Releases are built by [`.github/workflows/release.yml`](.github/workflows/release.yml) when a `v*` tag is pushed. See [BUILD_AND_INSTALL.md](BUILD_AND_INSTALL.md) for scripts and local signing.
+
+---
+
+## Contributing
+
+Issues and pull requests are welcome. Read [Readora-Source/CONTRIBUTING.md](Readora-Source/CONTRIBUTING.md) and [CODEBASE_GUIDE.md](CODEBASE_GUIDE.md) before you start. Keep keystores, `key.properties`, and passwords out of commits.
+
+## Security
+
+Readora works with local files and scoped permissions. For safe-save and credential guidance, see [Readora-Source/SECURITY.md](Readora-Source/SECURITY.md). Please contact the repository owner privately before sharing a security issue in public.
+
+## License
+
+Readora has no open-source license yet. Please open an issue before reusing the code.

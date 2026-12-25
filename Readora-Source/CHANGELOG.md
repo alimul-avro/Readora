@@ -1,5 +1,12 @@
 # Changelog — Readora
 
+## 2026-12-25 — Readora 1.0.3: Black Windows Icon & Redesigned README
+
+### Changed
+- **Windows app icon** now uses the black Lumina Fold tile (`dark_tile`), matching the dark Android launcher icon. `tool/generate_lumina_fold_assets.ps1` generates the Windows `.ico` from the dark tile.
+- **Version is `1.0.3+3`** in `pubspec.yaml`; the in-app version default is `1.0.3`.
+- **Root README** refreshed with the logo, preview images, download steps, and feature highlights.
+
 ## 2026-12-25 — Readora 1.0.2: Windows & Android GitHub Releases
 
 ### Added

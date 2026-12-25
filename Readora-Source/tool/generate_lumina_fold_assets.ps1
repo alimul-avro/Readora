@@ -158,7 +158,7 @@ function Save-MultiResIco([string]$icoPath, [int[]]$sizes) {
         $bmp = New-Object System.Drawing.Bitmap($sz, $sz, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
         $g = [System.Drawing.Graphics]::FromImage($bmp)
         $g.Clear([System.Drawing.Color]::Transparent)
-        Draw-LuminaFoldMark $g ([float]$sz) 'light_tile'
+        Draw-LuminaFoldMark $g ([float]$sz) 'dark_tile'
         $g.Dispose()
         $ms = New-Object System.IO.MemoryStream
         $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
@@ -199,7 +199,7 @@ foreach ($sz in @(512, 256, 128, 96, 64, 48)) {
     Save-Png (Join-Path $brandDir "app-icon-$sz.png") $sz 'light_tile'
 }
 
-# 2. Windows multi-resolution executable icon
+# 2. Windows multi-resolution executable icon (black tile, matching the Android dark launcher icon)
 Save-MultiResIco (Join-Path $root 'windows\runner\resources\app_icon.ico') @(16, 32, 48, 64, 128, 256)
 
 # 3. Android launcher & adaptive icons
