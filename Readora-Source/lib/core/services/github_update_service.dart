@@ -77,6 +77,7 @@ class GitHubUpdateService {
 
       final htmlUrl = (decoded['html_url'] ?? 'https://github.com/$owner/$repo/releases/latest').toString();
       String? winUrl;
+      String? zipFallback;
       String? apkUrl;
       final assets = decoded['assets'];
       if (assets is List) {
@@ -85,10 +86,16 @@ class GitHubUpdateService {
             final name = (item['name'] ?? '').toString().toLowerCase();
             final dl = (item['browser_download_url'] ?? '').toString();
             if (dl.isEmpty) continue;
-            if (name.endsWith('.zip') && (name.contains('win') || winUrl == null)) {
-              winUrl = dl;
+            if (name.endsWith('.zip')) {
+              // A self update on Windows may only use a Windows zip. Any
+              // other zip is remembered but used only as a last resort.
+              if (name.contains('win')) {
+                winUrl ??= dl;
+              } else {
+                zipFallback ??= dl;
+              }
             } else if (name.endsWith('.apk')) {
-              apkUrl = dl;
+              apkUrl ??= dl;
             }
           }
         }
@@ -96,7 +103,7 @@ class GitHubUpdateService {
       return GitHubReleaseInfo(
         tagName: tag,
         htmlUrl: htmlUrl,
-        windowsZipUrl: winUrl,
+        windowsZipUrl: winUrl ?? zipFallback,
         androidApkUrl: apkUrl,
       );
     } catch (_) {
@@ -119,9 +126,12 @@ class GitHubUpdateService {
           final extractDir = '$tempDir${Platform.pathSeparator}${appName}_update_dir';
           final file = File(zipPath);
           final sink = file.openWrite();
-          await resp.forEach(sink.add);
-          await sink.flush();
-          await sink.close();
+          try {
+            await resp.forEach(sink.add);
+            await sink.flush();
+          } finally {
+            await sink.close();
+          }
 
           final dirObj = Directory(extractDir);
           if (await dirObj.exists()) await dirObj.delete(recursive: true);
@@ -155,13 +165,17 @@ class GitHubUpdateService {
 
     final url = (Platform.isAndroid && info.androidApkUrl != null) ? info.androidApkUrl! : info.htmlUrl;
     if (Platform.isWindows) {
-      await Process.start('cmd', <String>['/c', 'start', '', url], mode: ProcessStartMode.detached);
-      return true;
-    } else if (Platform.isAndroid) {
-      await Process.start('am', <String>['start', '-a', 'android.intent.action.VIEW', '-d', url],
-          mode: ProcessStartMode.detached);
-      return true;
+      try {
+        await Process.start('cmd', <String>['/c', 'start', '', url],
+            mode: ProcessStartMode.detached);
+        return true;
+      } on ProcessException {
+        return false;
+      }
     }
+    // An Android app may not run the `am` shell tool, and opening a link
+    // needs the url_launcher plugin, which this app does not use. The caller
+    // shows the release page address when this returns false.
     return false;
   }
 }
@@ -259,8 +273,11 @@ class _AutoUpdateGateState extends State<AutoUpdateGate> {
                       FilledButton(
                         onPressed: () async {
                           setState(() => _updating = true);
-                          await GitHubUpdateService.applyUpdate(info, widget.repoName);
-                          if (mounted) setState(() => _updating = false);
+                          try {
+                            await GitHubUpdateService.applyUpdate(info, widget.repoName);
+                          } finally {
+                            if (mounted) setState(() => _updating = false);
+                          }
                         },
                         child: const Text('Update'),
                       ),
