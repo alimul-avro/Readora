@@ -480,10 +480,10 @@ packages:
     dependency: "direct main"
     description:
       name: pdf_cos
-      sha256: "56a56ebdb912312d183ffb1c9b34e905d42b1b57fa5be28511f4bd6a65b8f828"
+      sha256: "81aad495b30eafea325e01e3b440c78fae9f2b45eb5eb609018a86f67f33d4c0"
       url: "https://pub.dev"
     source: hosted
-    version: "16.1.0"
+    version: "16.6.0"
   pdf_document:
     dependency: "direct main"
     description:
