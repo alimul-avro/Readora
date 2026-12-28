@@ -28,6 +28,8 @@ enum ReaderShortcutAction {
   pasteBookmark,
   historyBack,
   historyForward,
+  openSettings,
+  toggleToolbar,
 }
 
 /// Immutable binding definition so shortcuts can be customized in the future.
@@ -234,6 +236,24 @@ abstract final class ReaderShortcuts {
       keys: {LogicalKeyboardKey.arrowRight},
       alt: true,
       hint: 'Alt+→',
+    ),
+    ShortcutBinding(
+      action: ReaderShortcutAction.openSettings,
+      keys: {LogicalKeyboardKey.comma},
+      control: true,
+      hint: 'Ctrl+,',
+      allowInLibrary: true,
+    ),
+    ShortcutBinding(
+      action: ReaderShortcutAction.toggleToolbar,
+      keys: {LogicalKeyboardKey.keyT},
+      alt: true,
+      hint: 'Alt+T',
+    ),
+    ShortcutBinding(
+      action: ReaderShortcutAction.toggleToolbar,
+      keys: {LogicalKeyboardKey.f10},
+      hint: 'F10',
     ),
   ];
 

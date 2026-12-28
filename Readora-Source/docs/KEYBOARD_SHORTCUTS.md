@@ -5,6 +5,8 @@ Centralized in `lib/reader/reader_shortcuts.dart`. All non-Escape shortcuts are 
 | Shortcut | Action |
 |---|---|
 | `Ctrl+O` | Open PDF |
+| `Ctrl+,` | Open Settings (works in Library and Reader) |
+| `Alt+T` / `F10` | Show / hide reading toolbar (expands bubble if collapsed) |
 | `Ctrl+S` | Save pending changes into current PDF |
 | `Ctrl+Shift+S` | Save Copy / Save As |
 | `Ctrl+B` | Add or remove bookmark on current page |

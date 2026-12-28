@@ -1,5 +1,26 @@
 # Changelog — Readora
 
+## 2026-12-28 — Readora 1.1.0: Auto-Hide/Settings Fix, Verified Self-Updater & UX Polish
+
+### Fixed
+- **Toolbar Auto-Hide & Settings Reachability (`lib/reader/toolbar_visibility.dart`, `lib/reader/reading_toolbar.dart`, `lib/main.dart`)**:
+  - Added independent `menuOpen` and `dialogOpen` pinning states in `ToolbarVisibilityController` so moving into `_moreMenu`/`_saveMenu` overlays or opening Settings/Auto-Hide/Reading Filter dialogs no longer hides the reading toolbar mid-interaction.
+  - Applied toolbar and bookmark auto-hide toggles and preset delays immediately upon interaction inside `_showAutoHideSettingsDialog()` and `_showBookmarkAutoHideSettingsDialog()`, and exposed both controls (plus **Show toolbar & reset panel layout**) directly inside `showSettings()`.
+  - Added a direct **Settings & diagnostics** button on `UnifiedReadingToolbar`, scroll-activity timer resets on the scrollable toolbar, dock-aware 24 px Windows hover-reveal zones (`top`, `bottom`, `left`, `right`, `floating`), and a long-press / right-click escape menu (`Show reading toolbar`, `Turn off toolbar auto-hide`, `Open settings…`) on `TopToolbarRevealTarget`.
+- **Main-Isolate File I/O & Info Cap (`lib/main.dart`, `lib/reader/document_info_dialog.dart`)**:
+  - Moved synchronous/UI-thread `readAsBytes()` calls during pending bookmark materialization, outline edits, staged SAF verification, and markup PDF export into `_readFileBytesInIsolate`.
+  - Added bounded 256 KB tail-stream inspection in `inspectPdfInfoInIsolate` for PDFs larger than 24 MB.
+- **Analyzer Cleanliness (`lib/core/services/github_update_service.dart`)**:
+  - Replaced deprecated `package:flutter/material.dart` import with `package:material_ui/material_ui.dart` (`0` issues in `flutter analyze`).
+
+### Added
+- **Keyboard Shortcuts (`lib/reader/reader_shortcuts.dart`)**: `Ctrl+,` opens Settings from both Library and Reader; `Alt+T` / `F10` toggles reading toolbar visibility.
+- **Hardened GitHub Self-Updater (`lib/core/services/github_update_service.dart`, `lib/main.dart`)**:
+  - Streams SHA-256 verification against release `SHA256SUMS.txt` before applying Windows zip updates, flushes and closes `ReaderDatabase` cleanly via `onBeforeRestart`, retries locked `xcopy` swaps, cleans up temp update files, and adds **Skip** version persistence + manual **Check for updates now…** and **Auto-check** toggle in Settings.
+- **Bookmark Panel Filter & Branch Controls (`lib/reader/bookmark_panel.dart`)**: Added inline **Filter bookmarks** search (preserving parent breadcrumbs) and **Expand All / Collapse All** branch buttons.
+- **Lifecycle-Aware Drive Polling (`lib/explorer/mini_explorer.dart`)**: Pauses the 3-second Windows drive-watch timer when Readora is not resumed.
+- **Version bumped to `1.1.0+4`** across `Readora-Source/pubspec.yaml` and `lib/main.dart`.
+
 ## 2026-12-25 — Readora 1.0.3: Black Windows Icon & Redesigned README
 
 ### Changed

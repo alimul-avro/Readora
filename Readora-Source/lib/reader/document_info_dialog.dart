@@ -61,9 +61,33 @@ Map<String, String?> _inspectPdfInfoSync(String path) {
     }
   } catch (_) {}
 
-  // Never allocate >24 MB in RAM just for metadata inspection.
+  // Never allocate >24 MB in RAM just for metadata inspection; inspect up to
+  // 256 KB from the header and tail streams for best-effort metadata.
   if (length > 24 * 1024 * 1024) {
-    return {'pdfVersion': pdfVersion};
+    String? tailMatch(String key, String text) {
+      final m = RegExp('/$key\\s*\\(([^()]{1,200})\\)').firstMatch(text);
+      final v = m?.group(1)?.trim();
+      return (v == null || v.isEmpty) ? null : v;
+    }
+
+    try {
+      final raf = file.openSync();
+      try {
+        final tailLen = length < 256 * 1024 ? length : 256 * 1024;
+        raf.setPositionSync(length - tailLen);
+        final tailText = String.fromCharCodes(raf.readSync(tailLen));
+        return {
+          'pdfVersion': pdfVersion,
+          'title': tailMatch('Title', tailText),
+          'author': tailMatch('Author', tailText),
+          'creator': tailMatch('Creator', tailText),
+        };
+      } finally {
+        raf.closeSync();
+      }
+    } catch (_) {
+      return {'pdfVersion': pdfVersion};
+    }
   }
   try {
     final bytes = file.readAsBytesSync();

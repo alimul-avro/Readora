@@ -53,8 +53,11 @@ import 'workspace/workspace_layout.dart';
 /// workflow sets this from `pubspec.yaml` with `--dart-define=READORA_VERSION`.
 const String readoraAppVersion = String.fromEnvironment(
   'READORA_VERSION',
-  defaultValue: '1.0.3',
+  defaultValue: '1.1.0',
 );
+
+Future<Uint8List> _readFileBytesInIsolate(String path) =>
+    Isolate.run(() => File(path).readAsBytesSync());
 
 /// Documents above this size skip the in-memory outline cross-check after an
 /// Android save; the host already proved the copy byte-identical by streaming
@@ -85,11 +88,14 @@ class _ReadoraAppState extends State<ReadoraApp> {
     driftDatabase(name: 'readora'),
   );
   ThemeMode themeMode = ThemeMode.system;
+  bool _autoUpdateEnabled = true;
+  String? _skippedUpdateVersion;
 
   @override
   void initState() {
     super.initState();
     _loadTheme();
+    _loadUpdatePrefs();
   }
 
   Future<void> _loadTheme() async {
@@ -106,6 +112,39 @@ class _ReadoraAppState extends State<ReadoraApp> {
     } catch (_) {
       // A missing settings table falls back to the system theme.
     }
+  }
+
+  Future<void> _loadUpdatePrefs() async {
+    try {
+      final enabledRaw = await database.setting('github_auto_update_enabled');
+      final skippedRaw = await database.setting('github_skipped_version');
+      if (!mounted) return;
+      setState(() {
+        _autoUpdateEnabled = enabledRaw != 'false';
+        _skippedUpdateVersion = (skippedRaw != null && skippedRaw.isNotEmpty)
+            ? skippedRaw
+            : null;
+      });
+    } catch (_) {
+      // Ignore missing settings.
+    }
+  }
+
+  Future<void> _setAutoUpdateEnabled(bool enabled) async {
+    setState(() => _autoUpdateEnabled = enabled);
+    try {
+      await database.setSetting(
+        'github_auto_update_enabled',
+        enabled ? 'true' : 'false',
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _skipUpdateVersion(String tag) async {
+    setState(() => _skippedUpdateVersion = tag);
+    try {
+      await database.setSetting('github_skipped_version', tag);
+    } catch (_) {}
   }
 
   Future<void> changeTheme(ThemeMode mode) async {
@@ -142,10 +181,16 @@ class _ReadoraAppState extends State<ReadoraApp> {
         themeMode: themeMode,
         onThemeChanged: changeTheme,
         initialLaunch: widget.initialLaunch,
+        autoUpdateEnabled: _autoUpdateEnabled,
+        onAutoUpdateChanged: _setAutoUpdateEnabled,
       ),
       builder: (context, child) => AutoUpdateGate(
         repoName: 'Readora',
         currentVersion: readoraAppVersion,
+        enabled: _autoUpdateEnabled,
+        skippedVersion: _skippedUpdateVersion,
+        onSkipVersion: (tag) => unawaited(_skipUpdateVersion(tag)),
+        onBeforeRestart: database.close,
         child: child ?? const SizedBox.shrink(),
       ),
     );
@@ -159,12 +204,16 @@ class ReaderScreen extends StatefulWidget {
     required this.themeMode,
     required this.onThemeChanged,
     this.initialLaunch,
+    this.autoUpdateEnabled = true,
+    this.onAutoUpdateChanged,
   });
 
   final ReaderDatabase database;
   final ThemeMode themeMode;
   final Future<void> Function(ThemeMode mode) onThemeChanged;
   final ParsedLaunchArgs? initialLaunch;
+  final bool autoUpdateEnabled;
+  final Future<void> Function(bool enabled)? onAutoUpdateChanged;
 
   @override
   State<ReaderScreen> createState() => _ReaderScreenState();
@@ -1756,55 +1805,28 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> showSettings() async {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final scheme = Theme.of(context).colorScheme;
-          return GlassDialog(
-            title: const Text('Settings'),
-            content: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 420, maxHeight: 460),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Appearance',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: scheme.primary,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    for (final entry in const {
-                      ThemeMode.system: 'Follow system theme',
-                      ThemeMode.light: 'Light theme',
-                      ThemeMode.dark: 'Dark theme',
-                    }.entries)
-                      ListTile(
-                        dense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        title: Text(entry.value),
-                        trailing: widget.themeMode == entry.key
-                            ? Icon(Icons.check_rounded, color: scheme.primary)
-                            : null,
-                        onTap: () {
-                          unawaited(widget.onThemeChanged(entry.key));
-                          setDialogState(() {});
-                        },
-                      ),
-                    const Divider(),
-                    if (Platform.isWindows) ...[
+    toolbarVisibility.setDialogOpen(true);
+    try {
+      var localAutoUpdate = widget.autoUpdateEnabled;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) {
+            final scheme = Theme.of(context).colorScheme;
+            return GlassDialog(
+              title: const Text('Settings'),
+              content: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  maxWidth: 440,
+                  maxHeight: 520,
+                ),
+                child: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
                       Text(
-                        'Workspace Mode',
+                        'Appearance',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w700,
@@ -1812,7 +1834,11 @@ class _ReaderScreenState extends State<ReaderScreen>
                         ),
                       ),
                       const SizedBox(height: 4),
-                      for (final mode in WorkspaceMode.values)
+                      for (final entry in const {
+                        ThemeMode.system: 'Follow system theme',
+                        ThemeMode.light: 'Light theme',
+                        ThemeMode.dark: 'Dark theme',
+                      }.entries)
                         ListTile(
                           dense: true,
                           contentPadding: const EdgeInsets.symmetric(
@@ -1821,141 +1847,398 @@ class _ReaderScreenState extends State<ReaderScreen>
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          title: Text(mode.label),
-                          subtitle: Text(
-                            mode.description,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: scheme.onSurfaceVariant,
-                            ),
-                          ),
-                          trailing: _workspaceMode == mode
+                          title: Text(entry.value),
+                          trailing: widget.themeMode == entry.key
                               ? Icon(Icons.check_rounded, color: scheme.primary)
                               : null,
                           onTap: () {
-                            unawaited(_setWorkspaceMode(mode));
+                            unawaited(widget.onThemeChanged(entry.key));
                             setDialogState(() {});
                           },
                         ),
                       const Divider(),
+                      Text(
+                        'Toolbar & Panels',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.primary,
+                        ),
+                      ),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
+                        title: const Text('Auto-hide reading toolbar'),
+                        subtitle: Text(
+                          Platform.isAndroid
+                              ? 'Hides after inactivity; tap the handle to show.'
+                              : 'Hides after inactivity; hover docked edge to show.',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        value: toolbarVisibility.autoHideEnabled,
+                        onChanged: (v) async {
+                          await _saveToolbarSettings(
+                            v,
+                            toolbarVisibility.autoHideDelay,
+                          );
+                          if (!v) {
+                            toolbarVisibility.reveal();
+                          }
+                          if (dialogContext.mounted) {
+                            setDialogState(() {});
+                          }
+                        },
+                      ),
+                      if (toolbarVisibility.autoHideEnabled)
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(6, 0, 6, 8),
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final preset
+                                  in ToolbarVisibilityController.delayPresets)
+                                ChoiceChip(
+                                  label: Text(
+                                    preset.inMilliseconds % 1000 == 0
+                                        ? '${preset.inSeconds}s'
+                                        : '${(preset.inMilliseconds / 1000).toStringAsFixed(1)}s',
+                                  ),
+                                  selected:
+                                      toolbarVisibility.autoHideDelay == preset,
+                                  onSelected: (_) async {
+                                    await _saveToolbarSettings(true, preset);
+                                    if (dialogContext.mounted) {
+                                      setDialogState(() {});
+                                    }
+                                  },
+                                ),
+                            ],
+                          ),
+                        ),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
+                        title: const Text('Auto-hide bookmark panel'),
+                        subtitle: const Text(
+                          'Collapses the bookmark panel back to its bubble after inactivity.',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                        value: bookmarkAutoHide.autoHideEnabled,
+                        onChanged: (v) async {
+                          await _saveBookmarkAutoHideSettings(
+                            v,
+                            bookmarkAutoHide.autoHideDelay,
+                          );
+                          if (dialogContext.mounted) {
+                            setDialogState(() {});
+                          }
+                        },
+                      ),
+                      ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
+                        leading: const Icon(Icons.restore_rounded, size: 19),
+                        title: const Text('Show toolbar & reset panel layout'),
+                        onTap: () async {
+                          await _saveToolbarSettings(
+                            false,
+                            toolbarVisibility.autoHideDelay,
+                          );
+                          await _setLayout(
+                            layout.copyWith(
+                              toolbarDock: ToolbarDock.top,
+                              toolbarCollapsedToBubble: false,
+                            ),
+                          );
+                          toolbarVisibility.reveal();
+                          if (dialogContext.mounted) {
+                            setDialogState(() {});
+                          }
+                          notice(
+                            'Toolbar restored to top and auto-hide disabled.',
+                          );
+                        },
+                      ),
+                      const Divider(),
+                      if (Platform.isWindows) ...[
+                        Text(
+                          'Workspace Mode',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: scheme.primary,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        for (final mode in WorkspaceMode.values)
+                          ListTile(
+                            dense: true,
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                            title: Text(mode.label),
+                            subtitle: Text(
+                              mode.description,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: scheme.onSurfaceVariant,
+                              ),
+                            ),
+                            trailing: _workspaceMode == mode
+                                ? Icon(
+                                    Icons.check_rounded,
+                                    color: scheme.primary,
+                                  )
+                                : null,
+                            onTap: () {
+                              unawaited(_setWorkspaceMode(mode));
+                              setDialogState(() {});
+                            },
+                          ),
+                        const Divider(),
+                      ],
+                      Text(
+                        'Reading & Notifications',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.primary,
+                        ),
+                      ),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
+                        title: const Text('Floating in-app notifications'),
+                        subtitle: const Text(
+                          'Errors remain visible even when routine alerts are muted.',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                        value: _notifications.enabled,
+                        onChanged: (v) {
+                          unawaited(_setNotificationsEnabled(v));
+                          setDialogState(() {});
+                        },
+                      ),
+                      ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
+                        leading: const Icon(
+                          Icons.brightness_6_outlined,
+                          size: 19,
+                        ),
+                        title: const Text('PDF brightness & reading filters…'),
+                        onTap: () {
+                          Navigator.pop(dialogContext);
+                          unawaited(_showReadingFiltersDialog());
+                        },
+                      ),
+                      ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
+                        leading: const Icon(
+                          Icons.notifications_outlined,
+                          size: 19,
+                        ),
+                        title: Text(
+                          'Notification history (${_notifications.historyCount})',
+                        ),
+                        onTap: () {
+                          Navigator.pop(dialogContext);
+                          unawaited(
+                            showNotificationHistoryDialog(
+                              this.context,
+                              _notifications,
+                            ),
+                          );
+                        },
+                      ),
+                      const Divider(),
+                      Text(
+                        'Updates, Performance & Info',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.primary,
+                        ),
+                      ),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
+                        title: const Text(
+                          'Check for GitHub updates automatically',
+                        ),
+                        value: localAutoUpdate,
+                        onChanged: (v) {
+                          localAutoUpdate = v;
+                          unawaited(widget.onAutoUpdateChanged?.call(v));
+                          setDialogState(() {});
+                        },
+                      ),
+                      ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
+                        leading: const Icon(
+                          Icons.system_update_alt_rounded,
+                          size: 19,
+                        ),
+                        title: const Text('Check for updates now…'),
+                        subtitle: const Text(
+                          'Current version: v$readoraAppVersion',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                        onTap: () {
+                          Navigator.pop(dialogContext);
+                          unawaited(_checkForUpdatesManually());
+                        },
+                      ),
+                      ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
+                        leading: const Icon(Icons.speed_outlined, size: 19),
+                        title: const Text('Performance diagnostics…'),
+                        onTap: () {
+                          Navigator.pop(dialogContext);
+                          _snapshotCurrentIntoSession();
+                          unawaited(
+                            showPerformanceDiagnosticsDialog(
+                              this.context,
+                              sessions: _sessions,
+                              activeSession: _activeSession,
+                              pageImageCacheBytes: _pageImageCacheBytes,
+                            ),
+                          );
+                        },
+                      ),
                     ],
-                    Text(
-                      'Reading & Notifications',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: scheme.primary,
-                      ),
-                    ),
-                    SwitchListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                      title: const Text('Floating in-app notifications'),
-                      subtitle: const Text(
-                        'Errors remain visible even when routine alerts are muted.',
-                        style: TextStyle(fontSize: 11),
-                      ),
-                      value: _notifications.enabled,
-                      onChanged: (v) {
-                        unawaited(_setNotificationsEnabled(v));
-                        setDialogState(() {});
-                      },
-                    ),
-                    ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                      leading: const Icon(
-                        Icons.brightness_6_outlined,
-                        size: 19,
-                      ),
-                      title: const Text('PDF brightness & reading filters…'),
-                      onTap: () {
-                        Navigator.pop(dialogContext);
-                        unawaited(_showReadingFiltersDialog());
-                      },
-                    ),
-                    ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                      leading: const Icon(
-                        Icons.notifications_outlined,
-                        size: 19,
-                      ),
-                      title: Text(
-                        'Notification history (${_notifications.historyCount})',
-                      ),
-                      onTap: () {
-                        Navigator.pop(dialogContext);
-                        unawaited(
-                          showNotificationHistoryDialog(
-                            this.context,
-                            _notifications,
-                          ),
-                        );
-                      },
-                    ),
-                    const Divider(),
-                    Text(
-                      'Performance & Info',
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: scheme.primary,
-                      ),
-                    ),
-                    ListTile(
-                      dense: true,
-                      contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                      leading: const Icon(Icons.speed_outlined, size: 19),
-                      title: const Text('Performance diagnostics…'),
-                      onTap: () {
-                        Navigator.pop(dialogContext);
-                        _snapshotCurrentIntoSession();
-                        unawaited(
-                          showPerformanceDiagnosticsDialog(
-                            this.context,
-                            sessions: _sessions,
-                            activeSession: _activeSession,
-                            pageImageCacheBytes: _pageImageCacheBytes,
-                          ),
-                        );
-                      },
-                    ),
-                  ],
+                  ),
                 ),
               ),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () {
-                  Navigator.pop(dialogContext);
-                  unawaited(showAboutReadora());
-                },
-                child: const Text('About Readora'),
-              ),
-              FilledButton(
-                onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('Done'),
-              ),
-            ],
-          );
-        },
-      ),
-    );
+              actions: [
+                TextButton(
+                  onPressed: () {
+                    Navigator.pop(dialogContext);
+                    unawaited(showAboutReadora());
+                  },
+                  child: const Text('About Readora'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(dialogContext),
+                  child: const Text('Done'),
+                ),
+              ],
+            );
+          },
+        ),
+      );
+    } finally {
+      toolbarVisibility.setDialogOpen(false);
+    }
   }
 
-  Future<void> _showReadingFiltersDialog() => showDialog<void>(
-    context: context,
-    builder: (dialogContext) => StatefulBuilder(
-      builder: (context, setDialogState) => ReadingFilterDialog(
-        settings: _readingFilters,
-        onChanged: (next) {
-          unawaited(_setReadingFilters(next));
-          setDialogState(() {});
-        },
-      ),
-    ),
-  );
+  Future<void> _checkForUpdatesManually() async {
+    final progressId = _notifications.notify(
+      message: 'Checking GitHub releases…',
+      kind: ReadoraNotificationKind.progress,
+    );
+    final res = await GitHubUpdateService.checkForUpdate(
+      owner: 'alimul-avro',
+      repo: 'Readora',
+      currentVersion: readoraAppVersion,
+    );
+    _notifications.dismissById(progressId);
+    if (!mounted) return;
+    if (res.error != null) {
+      notice(res.error!, kind: ReadoraNotificationKind.warning);
+      return;
+    }
+    final release = res.release;
+    if (release == null) {
+      notice(
+        'Readora v$readoraAppVersion is up to date.',
+        kind: ReadoraNotificationKind.success,
+      );
+      return;
+    }
+    toolbarVisibility.setDialogOpen(true);
+    try {
+      final install = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => GlassDialog(
+          title: Text('Update ${release.tagName} Available'),
+          content: Text(
+            Platform.isWindows && release.windowsZipUrl != null
+                ? 'Download, verify SHA-256 checksum, and install ${release.tagName}?'
+                : 'Open release ${release.tagName} to download the updated package?',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Later'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Update'),
+            ),
+          ],
+        ),
+      );
+      if (install == true && mounted) {
+        final ok = await GitHubUpdateService.applyUpdate(
+          release,
+          'Readora',
+          onBeforeRestart: database.close,
+          onError: (msg) => notice(msg, kind: ReadoraNotificationKind.error),
+        );
+        if (!ok && mounted) {
+          notice('Download from: ${release.htmlUrl}');
+        }
+      }
+    } finally {
+      toolbarVisibility.setDialogOpen(false);
+    }
+  }
+
+  Future<void> _showReadingFiltersDialog() async {
+    toolbarVisibility.setDialogOpen(true);
+    try {
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => ReadingFilterDialog(
+            settings: _readingFilters,
+            onChanged: (next) {
+              unawaited(_setReadingFilters(next));
+              setDialogState(() {});
+            },
+          ),
+        ),
+      );
+    } finally {
+      toolbarVisibility.setDialogOpen(false);
+    }
+  }
 
   Future<void> goTo(int target, {bool record = true}) async {
     final currentPage = controller.isReady
@@ -2126,7 +2409,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       if (await const SafePdfCopy().digestFile(localPath!) != sourceDigest) {
         throw StateError('The original changed. Reopen it before saving.');
       }
-      base = await File(localPath!).readAsBytes();
+      base = await _readFileBytesInIsolate(localPath!);
     } else if (bytes != null) {
       base = bytes!;
     } else {
@@ -2529,7 +2812,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         if (await const SafePdfCopy().digestFile(localPath!) != sourceDigest) {
           throw StateError('The original changed. Reopen it before editing.');
         }
-        input = await File(localPath!).readAsBytes();
+        input = await _readFileBytesInIsolate(localPath!);
         if (await const SafePdfCopy().digestFile(localPath!) != sourceDigest) {
           throw StateError('The original changed while it was being read.');
         }
@@ -3100,7 +3383,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       throw StateError('Saved PDF verification failed.');
     }
     if (staged.length <= _inlineInspectionLimit) {
-      await inspectPdfBytesInIsolate(await File(staged.path).readAsBytes());
+      await inspectPdfBytesInIsolate(
+        await _readFileBytesInIsolate(staged.path),
+      );
     }
     final savedId = result.uri.toString();
     try {
@@ -3248,7 +3533,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       if (stagedBytes != null) {
         sourceBytes = stagedBytes!;
       } else if (localPath != null) {
-        sourceBytes = await File(localPath!).readAsBytes();
+        sourceBytes = await _readFileBytesInIsolate(localPath!);
       } else {
         sourceBytes = bytes!;
       }
@@ -3303,130 +3588,151 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> _showAutoHideSettingsDialog() async {
-    var enabled = toolbarVisibility.autoHideEnabled;
-    var delay = toolbarVisibility.autoHideDelay;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => GlassDialog(
-          title: const Text('Toolbar auto-hide'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Auto-hide reading toolbar'),
-                subtitle: Text(
-                  Platform.isAndroid
-                      ? 'Hides after inactivity; tap the top handle to reveal.'
-                      : 'Hides after inactivity; move mouse to top edge to reveal.',
+    toolbarVisibility.setDialogOpen(true);
+    try {
+      var enabled = toolbarVisibility.autoHideEnabled;
+      var delay = toolbarVisibility.autoHideDelay;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => GlassDialog(
+            title: const Text('Toolbar auto-hide'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Auto-hide reading toolbar'),
+                  subtitle: Text(
+                    Platform.isAndroid
+                        ? 'Hides after inactivity; tap the edge handle to reveal.'
+                        : 'Hides after inactivity; move mouse to the docked edge to reveal.',
+                  ),
+                  value: enabled,
+                  onChanged: (v) async {
+                    setDialogState(() => enabled = v);
+                    await _saveToolbarSettings(v, delay);
+                    if (!v) toolbarVisibility.reveal();
+                  },
                 ),
-                value: enabled,
-                onChanged: (v) => setDialogState(() => enabled = v),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Inactivity delay',
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final preset in ToolbarVisibilityController.delayPresets)
-                    ChoiceChip(
-                      label: Text(
-                        preset.inMilliseconds % 1000 == 0
-                            ? '${preset.inSeconds}s'
-                            : '${(preset.inMilliseconds / 1000).toStringAsFixed(1)}s',
+                const SizedBox(height: 12),
+                Text(
+                  'Inactivity delay',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final preset
+                        in ToolbarVisibilityController.delayPresets)
+                      ChoiceChip(
+                        label: Text(
+                          preset.inMilliseconds % 1000 == 0
+                              ? '${preset.inSeconds}s'
+                              : '${(preset.inMilliseconds / 1000).toStringAsFixed(1)}s',
+                        ),
+                        selected: delay == preset,
+                        onSelected: enabled
+                            ? (_) async {
+                                setDialogState(() => delay = preset);
+                                await _saveToolbarSettings(enabled, preset);
+                              }
+                            : null,
                       ),
-                      selected: delay == preset,
-                      onSelected: enabled
-                          ? (_) => setDialogState(() => delay = preset)
-                          : null,
-                    ),
-                ],
+                  ],
+                ),
+              ],
+            ),
+            actions: [
+              TextButton(
+                onPressed: () {
+                  Navigator.pop(dialogContext);
+                  unawaited(showSettings());
+                },
+                child: const Text('All Settings…'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Done'),
               ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Save'),
-            ),
-          ],
         ),
-      ),
-    );
-    if (confirmed == true) {
-      await _saveToolbarSettings(enabled, delay);
+      );
+    } finally {
+      toolbarVisibility.setDialogOpen(false);
     }
   }
 
   Future<void> _showBookmarkAutoHideSettingsDialog() async {
-    var enabled = bookmarkAutoHide.autoHideEnabled;
-    var delay = bookmarkAutoHide.autoHideDelay;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => GlassDialog(
-          title: const Text('Bookmark panel auto-hide'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SwitchListTile(
-                contentPadding: EdgeInsets.zero,
-                title: const Text('Auto-collapse to bookmark bubble'),
-                subtitle: const Text(
-                  'Independent from toolbar auto-hide. Collapses the panel back to its bubble after inactivity.',
+    toolbarVisibility.setDialogOpen(true);
+    try {
+      var enabled = bookmarkAutoHide.autoHideEnabled;
+      var delay = bookmarkAutoHide.autoHideDelay;
+      await showDialog<void>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setDialogState) => GlassDialog(
+            title: const Text('Bookmark panel auto-hide'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Auto-collapse to bookmark bubble'),
+                  subtitle: const Text(
+                    'Independent from toolbar auto-hide. Collapses the panel back to its bubble after inactivity.',
+                  ),
+                  value: enabled,
+                  onChanged: (v) async {
+                    setDialogState(() => enabled = v);
+                    await _saveBookmarkAutoHideSettings(v, delay);
+                  },
                 ),
-                value: enabled,
-                onChanged: (v) => setDialogState(() => enabled = v),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'Inactivity delay',
-                style: Theme.of(context).textTheme.labelLarge,
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final preset in BookmarkAutoHideController.delayPresets)
-                    ChoiceChip(
-                      label: Text('${preset.inSeconds}s'),
-                      selected: delay == preset,
-                      onSelected: enabled
-                          ? (_) => setDialogState(() => delay = preset)
-                          : null,
-                    ),
-                ],
+                const SizedBox(height: 12),
+                Text(
+                  'Inactivity delay',
+                  style: Theme.of(context).textTheme.labelLarge,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final preset
+                        in BookmarkAutoHideController.delayPresets)
+                      ChoiceChip(
+                        label: Text('${preset.inSeconds}s'),
+                        selected: delay == preset,
+                        onSelected: enabled
+                            ? (_) async {
+                                setDialogState(() => delay = preset);
+                                await _saveBookmarkAutoHideSettings(
+                                  enabled,
+                                  preset,
+                                );
+                              }
+                            : null,
+                      ),
+                  ],
+                ),
+              ],
+            ),
+            actions: [
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Done'),
               ),
             ],
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Save'),
-            ),
-          ],
         ),
-      ),
-    );
-    if (confirmed == true) {
-      await _saveBookmarkAutoHideSettings(enabled, delay);
+      );
+    } finally {
+      toolbarVisibility.setDialogOpen(false);
     }
   }
 
@@ -4495,6 +4801,9 @@ class _ReaderScreenState extends State<ReaderScreen>
             toolbarVisibility.onToolbarInteraction();
             unawaited(showSettings());
           },
+          onMenuOpened: () => toolbarVisibility.setMenuOpen(true),
+          onMenuClosed: () => toolbarVisibility.setMenuOpen(false),
+          onScrollInteraction: toolbarVisibility.onToolbarInteraction,
           onShowAbout: () {
             toolbarVisibility.onToolbarInteraction();
             unawaited(showAboutReadora());
@@ -4522,7 +4831,7 @@ class _ReaderScreenState extends State<ReaderScreen>
           if (!Platform.isAndroid) {
             wrapped = MouseRegion(
               opaque: false,
-              onEnter: (_) => toolbarVisibility.onTopEdgeMouseEnter(),
+              onEnter: (_) => toolbarVisibility.onEdgeHoverEnter(),
               onExit: (_) => toolbarVisibility.onToolbarMouseExit(),
               child: wrapped,
             );
@@ -4585,10 +4894,14 @@ class _ReaderScreenState extends State<ReaderScreen>
                   child: Center(child: animated),
                 );
               }
+              final minRightSpace = math.min(280.0, maxW * 0.45);
               final left = layout.toolbarFloatingX
                   .clamp(
                     GlassTokens.margin,
-                    math.max(GlassTokens.margin, constraints.maxWidth - 360),
+                    math.max(
+                      GlassTokens.margin,
+                      constraints.maxWidth - minRightSpace,
+                    ),
                   )
                   .toDouble();
               return Positioned(
@@ -4596,6 +4909,133 @@ class _ReaderScreenState extends State<ReaderScreen>
                 right: GlassTokens.margin,
                 top: top,
                 child: Align(alignment: Alignment.topLeft, child: animated),
+              );
+          }
+        }
+
+        Widget buildWindowsEdgeHoverReveal() {
+          void enter(_) => toolbarVisibility.onEdgeHoverEnter();
+          switch (layout.toolbarDock) {
+            case ToolbarDock.bottom:
+              return Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 24,
+                child: MouseRegion(
+                  opaque: false,
+                  onEnter: enter,
+                  child: const SizedBox.expand(),
+                ),
+              );
+            case ToolbarDock.left:
+              return Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: 24,
+                child: MouseRegion(
+                  opaque: false,
+                  onEnter: enter,
+                  child: const SizedBox.expand(),
+                ),
+              );
+            case ToolbarDock.right:
+              return Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                width: 24,
+                child: MouseRegion(
+                  opaque: false,
+                  onEnter: enter,
+                  child: const SizedBox.expand(),
+                ),
+              );
+            case ToolbarDock.top:
+            case ToolbarDock.floating:
+              return Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                height: 24,
+                child: MouseRegion(
+                  opaque: false,
+                  onEnter: enter,
+                  child: const SizedBox.expand(),
+                ),
+              );
+          }
+        }
+
+        Widget buildRevealTarget() {
+          final handle = TopToolbarRevealTarget(
+            autoHideEnabled: toolbarVisibility.autoHideEnabled,
+            verticalBar: layout.toolbarDock.isVertical,
+            onTap: () {
+              if (layout.toolbarCollapsedToBubble &&
+                  !toolbarVisibility.visible) {
+                toolbarVisibility.reveal();
+              } else {
+                toolbarVisibility.toggleManualVisibility();
+              }
+            },
+            onDisableAutoHide: () {
+              unawaited(
+                _saveToolbarSettings(false, toolbarVisibility.autoHideDelay),
+              );
+              toolbarVisibility.reveal();
+              notice('Toolbar auto-hide turned off.');
+            },
+            onOpenSettings: () {
+              toolbarVisibility.reveal();
+              unawaited(showSettings());
+            },
+          );
+          switch (layout.toolbarDock) {
+            case ToolbarDock.bottom:
+              return Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                child: SafeArea(
+                  top: false,
+                  child: Align(
+                    alignment: Alignment.bottomCenter,
+                    child: handle,
+                  ),
+                ),
+              );
+            case ToolbarDock.left:
+              return Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                child: SafeArea(
+                  right: false,
+                  child: Align(alignment: Alignment.centerLeft, child: handle),
+                ),
+              );
+            case ToolbarDock.right:
+              return Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                child: SafeArea(
+                  left: false,
+                  child: Align(alignment: Alignment.centerRight, child: handle),
+                ),
+              );
+            case ToolbarDock.top:
+            case ToolbarDock.floating:
+              return Positioned(
+                left: 0,
+                right: 0,
+                top: 0,
+                child: SafeArea(
+                  bottom: false,
+                  child: Align(alignment: Alignment.topCenter, child: handle),
+                ),
               );
           }
         }
@@ -4688,22 +5128,12 @@ class _ReaderScreenState extends State<ReaderScreen>
                 ),
               ),
 
-            // Windows top-edge hover reveal zone when toolbar is auto-hidden.
+            // Windows dock-edge hover reveal zone when toolbar is auto-hidden.
             if (!Platform.isAndroid &&
                 !inCleanReading &&
                 !toolbarVisibility.visible &&
                 !searchVisible)
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                height: 24,
-                child: MouseRegion(
-                  opaque: false,
-                  onEnter: (_) => toolbarVisibility.onTopEdgeMouseEnter(),
-                  child: const SizedBox.expand(),
-                ),
-              ),
+              buildWindowsEdgeHoverReveal(),
 
             // Single movable, dockable, floating reading toolbar.
             positionedToolbar(),
@@ -4860,23 +5290,10 @@ class _ReaderScreenState extends State<ReaderScreen>
                 ),
               ),
 
-            // Dedicated top-position reveal target when toolbar is independently
-            // hidden (NOT shown in Android clean-reading mode).
+            // Dedicated edge-aware reveal target when toolbar is hidden
+            // (NOT shown in Android clean-reading mode).
             if (!inCleanReading && !toolbarVisibility.visible && !searchVisible)
-              Positioned(
-                left: 0,
-                right: 0,
-                top: 0,
-                child: SafeArea(
-                  bottom: false,
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: TopToolbarRevealTarget(
-                      onTap: toolbarVisibility.toggleManualVisibility,
-                    ),
-                  ),
-                ),
-              ),
+              buildRevealTarget(),
 
             // Floating Liquid Glass search pill overlay.
             if (!inCleanReading && searchVisible)
@@ -5033,6 +5450,18 @@ class _ReaderScreenState extends State<ReaderScreen>
           unawaited(navigateForward());
         } else {
           return KeyEventResult.ignored;
+        }
+      case ReaderShortcutAction.openSettings:
+        unawaited(showSettings());
+      case ReaderShortcutAction.toggleToolbar:
+        if (!hasDocument) return KeyEventResult.ignored;
+        if (layout.toolbarCollapsedToBubble) {
+          unawaited(
+            _setLayout(layout.copyWith(toolbarCollapsedToBubble: false)),
+          );
+          toolbarVisibility.reveal();
+        } else {
+          toolbarVisibility.toggleManualVisibility();
         }
     }
     return KeyEventResult.handled;

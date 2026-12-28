@@ -1,5 +1,21 @@
 # Changelog — Readora
 
+## 2026-12-28 — Readora 1.1.0: Auto-Hide/Settings Fix, Verified Self-Updater & UX Polish
+
+### Fixed
+- **Toolbar Auto-Hide & Settings Reachability (`lib/reader/toolbar_visibility.dart`, `lib/reader/reading_toolbar.dart`, `lib/main.dart`)**:
+  - Pinned toolbar visibility cleanly across `_moreMenu`/`_saveMenu` overlay menus (`setMenuOpen`) and Settings/Auto-Hide/Reading Filter dialogs (`setDialogOpen`), persisted auto-hide switches immediately on tap, added a direct Settings button to `UnifiedReadingToolbar`, added scroll-activity timer resets, generalized Windows 24 px hover-reveal zones to all 4 docks + floating, and added a long-press / right-click quick menu on `TopToolbarRevealTarget`.
+- **Main-Isolate PDF Reads & Large PDF Info (`lib/main.dart`, `lib/reader/document_info_dialog.dart`)**:
+  - Offloaded PDF file reads to `_readFileBytesInIsolate` and added bounded 256 KB tail-stream metadata lookup for PDFs `> 24 MB`.
+- **Static Analysis (`lib/core/services/github_update_service.dart`)**:
+  - Updated import to `package:material_ui/material_ui.dart`; `flutter analyze` passes with 0 issues.
+
+### Added
+- **Shortcuts (`lib/reader/reader_shortcuts.dart`)**: `Ctrl+,` (`openSettings`) and `Alt+T` / `F10` (`toggleToolbar`).
+- **SHA-256 Verified Updater & Controls (`lib/core/services/github_update_service.dart`)**: Verifies downloaded Windows release zip against `SHA256SUMS.txt`, closes `ReaderDatabase` before restart, adds **Skip** persistence + **Check for updates now…** in Settings.
+- **Bookmark Filter & Expand/Collapse All (`lib/reader/bookmark_panel.dart`)** and lifecycle-aware Mini Explorer drive watch (`lib/explorer/mini_explorer.dart`).
+- **Version bumped to `1.1.0+4`**.
+
 ## 2026-12-25 — Readora 1.0.3: Black Windows Icon & Redesigned README
 
 ### Changed

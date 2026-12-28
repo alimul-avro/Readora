@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -75,6 +76,9 @@ class UnifiedReadingToolbar extends StatelessWidget {
     this.onShowDocumentInfo,
     this.onOpenNotificationHistory,
     this.onOpenSettings,
+    this.onMenuOpened,
+    this.onMenuClosed,
+    this.onScrollInteraction,
     required this.onShowAbout,
     required this.onCloseDocument,
   });
@@ -141,6 +145,9 @@ class UnifiedReadingToolbar extends StatelessWidget {
   final VoidCallback? onShowDocumentInfo;
   final VoidCallback? onOpenNotificationHistory;
   final VoidCallback? onOpenSettings;
+  final VoidCallback? onMenuOpened;
+  final VoidCallback? onMenuClosed;
+  final VoidCallback? onScrollInteraction;
   final VoidCallback onShowAbout;
   final VoidCallback onCloseDocument;
 
@@ -391,6 +398,17 @@ class UnifiedReadingToolbar extends StatelessWidget {
         iconSize: 16.5,
         onPressed: onCollapseToBubble,
       ),
+      if (onOpenSettings != null)
+        GlassIconButton(
+          icon: Icons.settings_outlined,
+          tooltip: _tip(
+            'Settings & diagnostics',
+            ReaderShortcutAction.openSettings,
+          ),
+          size: btnSize,
+          iconSize: iconSize,
+          onPressed: onOpenSettings,
+        ),
       _moreMenu(context),
       GlassIconButton(
         icon: Icons.close,
@@ -408,11 +426,20 @@ class UnifiedReadingToolbar extends StatelessWidget {
       padding: vertical
           ? const EdgeInsets.symmetric(horizontal: 4, vertical: 6)
           : const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-      child: SingleChildScrollView(
-        scrollDirection: vertical ? Axis.vertical : Axis.horizontal,
-        child: vertical
-            ? Column(mainAxisSize: MainAxisSize.min, children: items)
-            : Row(mainAxisSize: MainAxisSize.min, children: items),
+      child: NotificationListener<ScrollNotification>(
+        onNotification: (notification) {
+          if (notification is ScrollStartNotification ||
+              notification is ScrollUpdateNotification) {
+            onScrollInteraction?.call();
+          }
+          return false;
+        },
+        child: SingleChildScrollView(
+          scrollDirection: vertical ? Axis.vertical : Axis.horizontal,
+          child: vertical
+              ? Column(mainAxisSize: MainAxisSize.min, children: items)
+              : Row(mainAxisSize: MainAxisSize.min, children: items),
+        ),
       ),
     );
   }
@@ -425,7 +452,12 @@ class UnifiedReadingToolbar extends StatelessWidget {
       size: 19,
       color: Theme.of(context).colorScheme.tertiary,
     ),
-    onSelected: onSaveAction,
+    onOpened: onMenuOpened,
+    onCanceled: onMenuClosed,
+    onSelected: (value) {
+      onMenuClosed?.call();
+      onSaveAction(value);
+    },
     itemBuilder: (context) => [
       if (!readOnly)
         PopupMenuItem(
@@ -454,7 +486,10 @@ class UnifiedReadingToolbar extends StatelessWidget {
   Widget _moreMenu(BuildContext context) => PopupMenuButton<String>(
     tooltip: 'More reading & toolbar settings',
     icon: const Icon(Icons.more_horiz, size: 20),
+    onOpened: onMenuOpened,
+    onCanceled: onMenuClosed,
     onSelected: (value) {
+      onMenuClosed?.call();
       switch (value) {
         case 'fitWidth':
           onSetViewMode(ReaderViewMode.fitWidth);
@@ -871,24 +906,83 @@ class _ColorDot extends StatelessWidget {
   }
 }
 
-/// Dedicated top-position reveal target displayed when the toolbar is
-/// auto-hidden or manually hidden (and clean-reading mode is not active).
+/// Dedicated reveal target displayed when the toolbar is auto-hidden or
+/// manually hidden (and clean-reading mode is not active).
 class TopToolbarRevealTarget extends StatelessWidget {
-  const TopToolbarRevealTarget({super.key, required this.onTap});
+  const TopToolbarRevealTarget({
+    super.key,
+    required this.onTap,
+    this.autoHideEnabled = false,
+    this.onDisableAutoHide,
+    this.onOpenSettings,
+    this.verticalBar = false,
+  });
 
   final VoidCallback onTap;
+  final bool autoHideEnabled;
+  final VoidCallback? onDisableAutoHide;
+  final VoidCallback? onOpenSettings;
+  final bool verticalBar;
+
+  Future<void> _showQuickMenu(
+    BuildContext context,
+    Offset globalPosition,
+  ) async {
+    final overlay =
+        Overlay.of(context).context.findRenderObject() as RenderBox?;
+    if (overlay == null) return;
+    final choice = await showMenu<String>(
+      context: context,
+      position: RelativeRect.fromRect(
+        globalPosition & const Size(1, 1),
+        Offset.zero & overlay.size,
+      ),
+      items: [
+        const PopupMenuItem(value: 'show', child: Text('Show reading toolbar')),
+        if (autoHideEnabled && onDisableAutoHide != null)
+          const PopupMenuItem(
+            value: 'disableAutoHide',
+            child: Text('Turn off toolbar auto-hide'),
+          ),
+        if (onOpenSettings != null)
+          const PopupMenuItem(value: 'settings', child: Text('Open settings…')),
+      ],
+    );
+    switch (choice) {
+      case 'show':
+        onTap();
+      case 'disableAutoHide':
+        onDisableAutoHide?.call();
+      case 'settings':
+        onOpenSettings?.call();
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
+    final hasQuickMenu =
+        (autoHideEnabled && onDisableAutoHide != null) ||
+        onOpenSettings != null;
+    final tip = hasQuickMenu
+        ? 'Tap to show toolbar · Long-press or right-click for Settings / Auto-hide'
+        : 'Show reading toolbar';
     return Semantics(
       button: true,
       label: 'Show reading toolbar',
       child: Tooltip(
-        message: 'Show reading toolbar',
+        message: tip,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onTap: onTap,
+          onLongPressStart: hasQuickMenu
+              ? (details) =>
+                    unawaited(_showQuickMenu(context, details.globalPosition))
+              : null,
+          onSecondaryTapUp: hasQuickMenu
+              ? (details) =>
+                    unawaited(_showQuickMenu(context, details.globalPosition))
+              : null,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(22, 4, 22, 12),
             child: GlassSurface(
@@ -896,10 +990,12 @@ class TopToolbarRevealTarget extends StatelessWidget {
               borderRadius: 999,
               blurSigma: 12,
               elevation: 10,
-              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 6),
+              padding: verticalBar
+                  ? const EdgeInsets.symmetric(horizontal: 6, vertical: 20)
+                  : const EdgeInsets.symmetric(horizontal: 22, vertical: 6),
               child: Container(
-                width: 36,
-                height: 4,
+                width: verticalBar ? 4 : 36,
+                height: verticalBar ? 36 : 4,
                 decoration: BoxDecoration(
                   color: scheme.onSurfaceVariant.withValues(alpha: .78),
                   borderRadius: BorderRadius.circular(2),

@@ -245,6 +245,9 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
   List<String> _localCutIds = const <String>[];
   String? _selectionAnchorId;
   bool _touchSelectionMode = false;
+  bool _filterVisible = false;
+  final TextEditingController _filterCtrl = TextEditingController();
+  String _filterQuery = '';
 
   // Controlled pointer-based drag state machine (zero gesture-arena conflicts).
   int? _activePointerId;
@@ -338,6 +341,16 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
     _tree = widget.bookmarkTree ?? _deriveTree(widget.outline);
     final rows = <_VisibleBookmarkRow>[];
     final activeIds = <String>{};
+    final query = _filterQuery.trim().toLowerCase();
+
+    bool subtreeMatches(BookmarkMoveNode<PdfOutlineNode> node) {
+      if (query.isEmpty) return true;
+      if (node.title.toLowerCase().contains(query)) return true;
+      for (final child in node.children) {
+        if (subtreeMatches(child)) return true;
+      }
+      return false;
+    }
 
     void walk(
       List<BookmarkMoveNode<PdfOutlineNode>> nodes,
@@ -348,13 +361,13 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
         final node = nodes[i];
         activeIds.add(node.id);
         _rowKeys.putIfAbsent(node.id, GlobalKey.new);
+        if (!subtreeMatches(node)) continue;
         final path = [...prefix, i];
         final defaultOpen =
             depth == 0 || _subtreeHasPage(node, widget.currentPage);
-        final open = _treeState.isExpanded(
-          node.id,
-          defaultExpanded: defaultOpen,
-        );
+        final open = query.isNotEmpty
+            ? true
+            : _treeState.isExpanded(node.id, defaultExpanded: defaultOpen);
         rows.add(
           _VisibleBookmarkRow(
             node: node,
@@ -373,6 +386,40 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
     walk(_tree, const [], 0);
     _rowKeys.removeWhere((id, _) => !activeIds.contains(id));
     _visibleRows = rows;
+  }
+
+  void _setAllExpanded(bool expand) {
+    widget.onInteraction?.call();
+    setState(() {
+      void visit(List<BookmarkMoveNode<PdfOutlineNode>> nodes) {
+        for (final node in nodes) {
+          if (node.children.isNotEmpty) {
+            _treeState.setExpanded(node.id, expand);
+            visit(node.children);
+          }
+        }
+      }
+
+      visit(_tree);
+      _rebuildVisibleRows();
+    });
+    widget.onTreeStateChanged?.call(
+      BookmarkTreeState(
+        expanded: _treeState.expanded,
+        collapsed: _treeState.collapsed,
+      ),
+    );
+  }
+
+  bool get _hasExpandableNodes {
+    bool check(List<BookmarkMoveNode<PdfOutlineNode>> nodes) {
+      for (final node in nodes) {
+        if (node.children.isNotEmpty) return true;
+      }
+      return false;
+    }
+
+    return check(_tree);
   }
 
   @override
@@ -420,6 +467,7 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
     _stopAutoScroll();
     _hoverTarget.dispose();
     _dragPointerPosition.dispose();
+    _filterCtrl.dispose();
     if (_scrollController.hasClients) {
       widget.onScrollOffsetChanged?.call(_scrollController.offset);
     }
@@ -1013,6 +1061,8 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
                   children: [
                     if (widget.compact) _mobileGrabPill(context),
                     _header(context),
+                    if (_filterVisible && _tree.isNotEmpty)
+                      _filterStrip(context),
                     if (_selectedIds.length > 1 || _cutIds.isNotEmpty)
                       _selectionStatusStrip(context),
                     if (widget.dirty) _dirtyStrip(context),
@@ -1024,6 +1074,8 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
                     Expanded(
                       child: _tree.isEmpty
                           ? _emptyState(context)
+                          : (_visibleRows.isEmpty && _filterQuery.isNotEmpty)
+                          ? _emptyFilterState(context)
                           : _outlineList(context),
                     ),
                   ],
@@ -1474,6 +1526,41 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
             ),
             const SizedBox(width: 2),
           ],
+          if (_tree.isNotEmpty)
+            GlassIconButton(
+              icon: _filterVisible ? Icons.filter_alt : Icons.search,
+              selected: _filterVisible || _filterQuery.isNotEmpty,
+              tooltip: _filterVisible ? 'Hide filter' : 'Filter bookmarks',
+              size: 30,
+              iconSize: 16,
+              onPressed: () {
+                widget.onInteraction?.call();
+                setState(() {
+                  _filterVisible = !_filterVisible;
+                  if (!_filterVisible && _filterQuery.isNotEmpty) {
+                    _filterQuery = '';
+                    _filterCtrl.clear();
+                    _rebuildVisibleRows();
+                  }
+                });
+              },
+            ),
+          if (_hasExpandableNodes)
+            GlassIconButton(
+              icon: Icons.unfold_more_rounded,
+              tooltip: 'Expand all branches',
+              size: 30,
+              iconSize: 16,
+              onPressed: () => _setAllExpanded(true),
+            ),
+          if (_hasExpandableNodes)
+            GlassIconButton(
+              icon: Icons.unfold_less_rounded,
+              tooltip: 'Collapse all branches',
+              size: 30,
+              iconSize: 16,
+              onPressed: () => _setAllExpanded(false),
+            ),
           _fontScaleControls(context),
           const SizedBox(width: 2),
           GlassIconButton(
@@ -1520,6 +1607,86 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
       ],
     ),
   );
+
+  Widget _filterStrip(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+      child: TextField(
+        controller: _filterCtrl,
+        style: const TextStyle(fontSize: 12.5),
+        decoration: InputDecoration(
+          isDense: true,
+          hintText: 'Filter bookmarks…',
+          prefixIcon: const Icon(Icons.search, size: 16),
+          suffixIcon: _filterQuery.isNotEmpty
+              ? IconButton(
+                  tooltip: 'Clear filter',
+                  icon: const Icon(Icons.close, size: 15),
+                  onPressed: () {
+                    setState(() {
+                      _filterCtrl.clear();
+                      _filterQuery = '';
+                      _rebuildVisibleRows();
+                    });
+                  },
+                )
+              : null,
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 8,
+            vertical: 7,
+          ),
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide(
+              color: scheme.outlineVariant.withValues(alpha: 0.6),
+            ),
+          ),
+        ),
+        onChanged: (value) {
+          widget.onInteraction?.call();
+          setState(() {
+            _filterQuery = value;
+            _rebuildVisibleRows();
+          });
+        },
+      ),
+    );
+  }
+
+  Widget _emptyFilterState(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              Icons.search_off_rounded,
+              size: 28,
+              color: scheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'No bookmarks match "$_filterQuery".',
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 13, color: scheme.onSurfaceVariant),
+            ),
+            const SizedBox(height: 10),
+            TextButton(
+              onPressed: () => setState(() {
+                _filterCtrl.clear();
+                _filterQuery = '';
+                _rebuildVisibleRows();
+              }),
+              child: const Text('Clear filter'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _emptyState(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;

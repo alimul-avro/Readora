@@ -46,6 +46,8 @@ class ToolbarVisibilityController extends ChangeNotifier {
   bool _visible = true;
   bool _pointerInsideToolbar = false;
   bool _pinnedOpen = false;
+  bool _menuOpen = false;
+  bool _dialogOpen = false;
   bool _documentOpen = false;
   Timer? _hideTimer;
 
@@ -53,6 +55,7 @@ class ToolbarVisibilityController extends ChangeNotifier {
   Duration get autoHideDelay => _delay;
   bool get visible => _visible;
   bool get pointerInsideToolbar => _pointerInsideToolbar;
+  bool get isPinnedOpen => _pinnedOpen || _menuOpen || _dialogOpen;
 
   static Duration _clampDelay(Duration value) {
     final ms = value.inMilliseconds.clamp(
@@ -117,7 +120,25 @@ class ToolbarVisibilityController extends ChangeNotifier {
   void setPinnedOpen(bool pinned) {
     if (_pinnedOpen == pinned) return;
     _pinnedOpen = pinned;
-    if (_pinnedOpen) {
+    _applyPinState();
+  }
+
+  /// Prevents auto-hide while a toolbar overflow/save popup menu overlay is open.
+  void setMenuOpen(bool open) {
+    if (_menuOpen == open) return;
+    _menuOpen = open;
+    _applyPinState();
+  }
+
+  /// Prevents auto-hide while Settings or auto-hide dialogs are open.
+  void setDialogOpen(bool open) {
+    if (_dialogOpen == open) return;
+    _dialogOpen = open;
+    _applyPinState();
+  }
+
+  void _applyPinState() {
+    if (isPinnedOpen) {
       _cancelTimer();
       if (!_visible) {
         _visible = true;
@@ -127,6 +148,10 @@ class ToolbarVisibilityController extends ChangeNotifier {
       _scheduleHide();
     }
   }
+
+  /// Windows: called when the mouse enters any docked edge reveal strip or
+  /// the toolbar itself.
+  void onEdgeHoverEnter() => onTopEdgeMouseEnter();
 
   /// Windows: called when the mouse enters the top-edge reveal strip or toolbar.
   void onTopEdgeMouseEnter() {
@@ -143,7 +168,7 @@ class ToolbarVisibilityController extends ChangeNotifier {
   void onToolbarMouseExit() {
     if (isAndroid || !_documentOpen) return;
     _pointerInsideToolbar = false;
-    if (_enabled && _visible && !_pinnedOpen) {
+    if (_enabled && _visible && !isPinnedOpen) {
       _scheduleHide();
     }
   }
@@ -156,7 +181,7 @@ class ToolbarVisibilityController extends ChangeNotifier {
       _visible = true;
       notifyListeners();
     }
-    if (_enabled && !_pointerInsideToolbar && !_pinnedOpen) {
+    if (_enabled && !_pointerInsideToolbar && !isPinnedOpen) {
       _scheduleHide();
     }
   }
@@ -170,7 +195,7 @@ class ToolbarVisibilityController extends ChangeNotifier {
       _visible = false;
     } else {
       _visible = true;
-      if (_enabled && !_pointerInsideToolbar && !_pinnedOpen) {
+      if (_enabled && !_pointerInsideToolbar && !isPinnedOpen) {
         _scheduleHide();
       }
     }
@@ -183,7 +208,7 @@ class ToolbarVisibilityController extends ChangeNotifier {
     if (!_documentOpen) return;
     final wasHidden = !_visible;
     _visible = true;
-    if (_enabled && !_pointerInsideToolbar && !_pinnedOpen) {
+    if (_enabled && !_pointerInsideToolbar && !isPinnedOpen) {
       _scheduleHide();
     }
     if (wasHidden) notifyListeners();
@@ -201,10 +226,10 @@ class ToolbarVisibilityController extends ChangeNotifier {
 
   void _scheduleHide() {
     _cancelTimer();
-    if (!_enabled || !_documentOpen || _pinnedOpen) return;
+    if (!_enabled || !_documentOpen || isPinnedOpen) return;
     if (!isAndroid && _pointerInsideToolbar) return;
     _hideTimer = Timer(_delay, () {
-      if (!_enabled || !_documentOpen || _pinnedOpen) return;
+      if (!_enabled || !_documentOpen || isPinnedOpen) return;
       if (!isAndroid && _pointerInsideToolbar) return;
       if (_visible) {
         _visible = false;

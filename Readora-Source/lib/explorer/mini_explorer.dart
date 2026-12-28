@@ -56,11 +56,13 @@ class MiniExplorerPanel extends StatefulWidget {
   State<MiniExplorerPanel> createState() => _MiniExplorerPanelState();
 }
 
-class _MiniExplorerPanelState extends State<MiniExplorerPanel> {
+class _MiniExplorerPanelState extends State<MiniExplorerPanel>
+    with WidgetsBindingObserver {
   late final ExplorerHistory _history = widget.history ?? ExplorerHistory();
   final TextEditingController _searchCtrl = TextEditingController();
   final ScrollController _scrollCtrl = ScrollController();
   Timer? _driveWatchTimer;
+  bool _appResumed = true;
 
   List<ExplorerLocation> _quickLocations = const [];
   List<ExplorerEntry> _entries = const [];
@@ -74,18 +76,31 @@ class _MiniExplorerPanelState extends State<MiniExplorerPanel> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _scrollCtrl.addListener(_onScroll);
     unawaited(_init());
     if (Platform.isWindows) {
-      _driveWatchTimer = Timer.periodic(
-        const Duration(seconds: 3),
-        (_) => unawaited(_pollWindowsDrives()),
-      );
+      _driveWatchTimer = Timer.periodic(const Duration(seconds: 3), (_) {
+        if (_appResumed) {
+          unawaited(_pollWindowsDrives());
+        }
+      });
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final nextResumed = state == AppLifecycleState.resumed;
+    if (_appResumed == nextResumed) return;
+    _appResumed = nextResumed;
+    if (_appResumed && Platform.isWindows) {
+      unawaited(_pollWindowsDrives());
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _driveWatchTimer?.cancel();
     _scrollCtrl.removeListener(_onScroll);
     _scrollCtrl.dispose();

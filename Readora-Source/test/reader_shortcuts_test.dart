@@ -130,4 +130,15 @@ void main() {
       );
     },
   );
+
+  test('provides hints for openSettings and toggleToolbar shortcuts', () {
+    expect(
+      ReaderShortcuts.tooltip('Settings', ReaderShortcutAction.openSettings),
+      'Settings (Ctrl+,)',
+    );
+    expect(
+      ReaderShortcuts.hintFor(ReaderShortcutAction.toggleToolbar),
+      'Alt+T',
+    );
+  });
 }
