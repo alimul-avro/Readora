@@ -13,6 +13,11 @@ namespace update {
 //   --apply-update <folder of the app> <process that must end first> [--no-start]
 bool RunIfAsked();
 
+// Goes back to the version before when the new one was started a few times and never told that
+// it works. True when it did, and then this program has to end. lib/core/services/app_updater.dart
+// tells that it works by deleting the file update-pending.
+bool WentBack();
+
 // Call this for a WM_CLOSE that the engine didn't handle. The engine tells the app that it
 // closes only when no other window exists, and counts the hidden windows that Windows itself
 // makes, for example after a file dialog. True when the app was told here instead: the

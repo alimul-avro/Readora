@@ -24,7 +24,9 @@ class ReadoraNotificationCapsule extends StatelessWidget {
     builder: (context, _) {
       final item = center.active;
       return AnimatedSwitcher(
-        duration: const Duration(milliseconds: 220),
+        duration: MediaQuery.disableAnimationsOf(context)
+            ? Duration.zero
+            : const Duration(milliseconds: 220),
         switchInCurve: Curves.easeOutCubic,
         switchOutCurve: Curves.easeInCubic,
         transitionBuilder: (child, animation) => FadeTransition(

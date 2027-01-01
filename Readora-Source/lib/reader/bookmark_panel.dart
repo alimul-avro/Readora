@@ -504,7 +504,9 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
         unawaited(
           _scrollController.animateTo(
             target,
-            duration: const Duration(milliseconds: 160),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? const Duration(milliseconds: 1)
+                : const Duration(milliseconds: 160),
             curve: Curves.easeOut,
           ),
         );
@@ -2261,7 +2263,9 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
               : null;
 
           return AnimatedOpacity(
-            duration: const Duration(milliseconds: 120),
+            duration: MediaQuery.disableAnimationsOf(context)
+                ? Duration.zero
+                : const Duration(milliseconds: 120),
             opacity: isDraggingSelf
                 ? 0.35
                 : isCut

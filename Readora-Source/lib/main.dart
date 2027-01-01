@@ -37,8 +37,10 @@ import 'core/app_version.dart';
 import 'core/fold_text.dart';
 import 'core/preference_widgets.dart';
 import 'core/preferences.dart';
+import 'core/problems.dart';
 import 'core/storage_info.dart';
 import 'core/services/app_updater.dart';
+import 'core/services/update_config.dart';
 import 'core/services/update_widgets.dart';
 import 'explorer/explorer_service.dart';
 import 'explorer/mini_explorer.dart';
@@ -114,6 +116,8 @@ final Stopwatch _sinceStart = Stopwatch();
 void main(List<String> args) {
   _sinceStart.start();
   final launch = DocumentActivationParser.parseWindowsArgs(args);
+  WidgetsFlutterBinding.ensureInitialized();
+  Problems.instance.watch();
   runApp(ReadoraApp(initialLaunch: launch));
 }
 
@@ -151,6 +155,10 @@ class _ReadoraAppState extends State<ReadoraApp> {
       final stored = await database.setting('theme');
       preferences.attach(
         await database.setting(Preferences.key),
+        database.setSetting,
+      );
+      Problems.instance.attach(
+        await database.setting(Problems.key),
         database.setSetting,
       );
       if (!mounted) return;

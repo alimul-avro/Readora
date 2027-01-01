@@ -31,6 +31,7 @@ enum ReaderShortcutAction {
     ShortcutGroup.files,
     allowInLibrary: true,
   ),
+  reportProblem('Report a problem', ShortcutGroup.files, allowInLibrary: true),
   toolbarButtons('Toolbar buttons', ShortcutGroup.view),
   openShortcuts(
     'Keyboard shortcuts',
@@ -279,6 +280,7 @@ abstract final class ReaderShortcuts {
     // These have no key until the user gives them one.
     for (final action in const [
       ReaderShortcutAction.backup,
+      ReaderShortcutAction.reportProblem,
       ReaderShortcutAction.toolbarButtons,
       ReaderShortcutAction.password,
       ReaderShortcutAction.mergePdfs,

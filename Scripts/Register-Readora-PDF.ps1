@@ -44,6 +44,21 @@ $extProgIds = 'HKCU:\Software\Classes\.pdf\OpenWithProgids'
 New-Item -Path $extProgIds -Force | Out-Null
 New-ItemProperty -Path $extProgIds -Name 'Readora.PDF' -PropertyType String -Value '' -Force | Out-Null
 
+# Other books
+$bookTypes = @('.epub', '.mobi', '.azw', '.azw3', '.fb2', '.fbz', '.cbz', '.cbt', '.md')
+$bookRoot = 'HKCU:\Software\Classes\Readora.Book'
+New-Item -Path "$bookRoot\DefaultIcon" -Force | Out-Null
+New-Item -Path "$bookRoot\shell\open\command" -Force | Out-Null
+Set-ItemProperty -Path $bookRoot -Name '(Default)' -Value 'Readora Book'
+Set-ItemProperty -Path "$bookRoot\DefaultIcon" -Name '(Default)' -Value $icon
+Set-ItemProperty -Path "$bookRoot\shell\open" -Name 'FriendlyAppName' -Value 'Readora'
+Set-ItemProperty -Path "$bookRoot\shell\open\command" -Name '(Default)' -Value $command
+foreach ($type in $bookTypes) {
+    $ids = "HKCU:\Software\Classes\$type\OpenWithProgids"
+    New-Item -Path $ids -Force | Out-Null
+    New-ItemProperty -Path $ids -Name 'Readora.Book' -PropertyType String -Value '' -Force | Out-Null
+}
+
 # 3. Applications\Readora.exe
 $appRoot = 'HKCU:\Software\Classes\Applications\Readora.exe'
 New-Item -Path "$appRoot\DefaultIcon" -Force | Out-Null
@@ -54,12 +69,19 @@ Set-ItemProperty -Path "$appRoot\DefaultIcon" -Name '(Default)' -Value $icon
 Set-ItemProperty -Path "$appRoot\shell\open\command" -Name '(Default)' -Value $command
 New-ItemProperty -Path "$appRoot\SupportedTypes" -Name '.pdf' -PropertyType String -Value '' -Force | Out-Null
 
+foreach ($type in $bookTypes + @('.docx', '.odt', '.rtf', '.txt', '.htm', '.html')) {
+    New-ItemProperty -Path "$appRoot\SupportedTypes" -Name $type -PropertyType String -Value '' -Force | Out-Null
+}
+
 # 4. Capabilities & RegisteredApplications (for Windows Settings -> Default apps)
 $capRoot = 'HKCU:\Software\Readora\Capabilities'
 New-Item -Path "$capRoot\FileAssociations" -Force | Out-Null
 Set-ItemProperty -Path $capRoot -Name 'ApplicationName' -Value 'Readora'
 Set-ItemProperty -Path $capRoot -Name 'ApplicationDescription' -Value 'Readora — Offline-first PDF reader with native bookmarks, markup, and multi-document tabs.'
 Set-ItemProperty -Path "$capRoot\FileAssociations" -Name '.pdf' -Value 'Readora.PDF'
+foreach ($type in $bookTypes) {
+    Set-ItemProperty -Path "$capRoot\FileAssociations" -Name $type -Value 'Readora.Book'
+}
 
 $regApps = 'HKCU:\Software\RegisteredApplications'
 New-Item -Path $regApps -Force | Out-Null
@@ -76,5 +98,5 @@ public static class ReadoraShellNotify {
 "@ -ErrorAction SilentlyContinue
 [ReadoraShellNotify]::SHChangeNotify(0x08000000, 0x0000, [IntPtr]::Zero, [IntPtr]::Zero)
 
-Write-Host "Readora registered successfully for .pdf files." -ForegroundColor Green
+Write-Host "Readora registered successfully for PDFs and books." -ForegroundColor Green
 Write-Host "Tip: Right-click any PDF -> 'Open with' -> 'Readora', or set default in Windows Settings -> Apps -> Default apps."

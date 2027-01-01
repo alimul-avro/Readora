@@ -39,45 +39,58 @@ typedef ZipEntry = ({
   bool locked,
 });
 
+/// Where the list of files is, from the last bytes of a ZIP. Null when it isn't one.
+({int offset, int size})? findZipList(Uint8List tail) {
+  final end = ByteData.sublistView(tail);
+  for (var at = tail.length - 22; at >= 0; at--) {
+    if (end.getUint32(at, Endian.little) != 0x06054b50) continue;
+    return (
+      offset: end.getUint32(at + 16, Endian.little),
+      size: end.getUint32(at + 12, Endian.little),
+    );
+  }
+  return null;
+}
+
+/// The files that the [list] of a ZIP names.
+Map<String, ZipEntry> readZipList(Uint8List list) {
+  final data = ByteData.sublistView(list);
+  final result = <String, ZipEntry>{};
+  for (var p = 0; p + 46 <= list.length;) {
+    if (data.getUint32(p, Endian.little) != 0x02014b50) break;
+    int short(int by) => data.getUint16(p + by, Endian.little);
+    int long(int by) => data.getUint32(p + by, Endian.little);
+    final nameEnd = p + 46 + short(28);
+    if (nameEnd > list.length) break;
+    final name = utf8
+        .decode(
+          Uint8List.sublistView(list, p + 46, nameEnd),
+          allowMalformed: true,
+        )
+        .replaceAll('\\', '/');
+    result[name] = (
+      header: long(42),
+      packed: long(20),
+      size: long(24),
+      method: short(10),
+      locked: short(8) & 1 != 0,
+    );
+    p = nameEnd + short(30) + short(32);
+  }
+  return result;
+}
+
 /// The files in a ZIP, read one by one.
 class ZipBook {
   ZipBook(this.file) {
     final tail = math.min(file.length, 65557);
-    final end = ByteData.sublistView(file.read(file.length - tail, tail));
-    var at = tail - 22;
-    while (at >= 0 && end.getUint32(at, Endian.little) != 0x06054b50) {
-      at--;
-    }
-    if (at < 0) throw const BookProblem('This book is damaged.');
-    final size = end.getUint32(at + 12, Endian.little);
-    final offset = end.getUint32(at + 16, Endian.little);
-    final list = file.read(offset, size);
-    final data = ByteData.sublistView(list);
-    for (var p = 0; p + 46 <= size;) {
-      if (data.getUint32(p, Endian.little) != 0x02014b50) break;
-      int short(int by) => data.getUint16(p + by, Endian.little);
-      int long(int by) => data.getUint32(p + by, Endian.little);
-      final nameEnd = p + 46 + short(28);
-      if (nameEnd > size) break;
-      final name = utf8
-          .decode(
-            Uint8List.sublistView(list, p + 46, nameEnd),
-            allowMalformed: true,
-          )
-          .replaceAll('\\', '/');
-      _entries[name] = (
-        header: long(42),
-        packed: long(20),
-        size: long(24),
-        method: short(10),
-        locked: short(8) & 1 != 0,
-      );
-      p = nameEnd + short(30) + short(32);
-    }
+    final list = findZipList(file.read(file.length - tail, tail));
+    if (list == null) throw const BookProblem('This book is damaged.');
+    _entries = readZipList(file.read(list.offset, list.size));
   }
 
   final PartFile file;
-  final Map<String, ZipEntry> _entries = {};
+  late final Map<String, ZipEntry> _entries;
   late final Map<String, String> _byLower = {
     for (final name in _entries.keys) name.toLowerCase(): name,
   };
@@ -106,7 +119,7 @@ class ZipBook {
     final raw = file.read(_start(entry), entry.packed);
     return switch (entry.method) {
       0 => raw,
-      8 => _inflate(raw, _most),
+      8 => unpackZip(raw),
       _ => throw const BookProblem('This book is packed in an unknown way.'),
     };
   }
@@ -139,6 +152,9 @@ class ZipBook {
     );
   }
 }
+
+/// Unpacks a whole file from a ZIP.
+Uint8List unpackZip(Uint8List raw) => _inflate(raw, _most);
 
 /// Unpacks [raw], up to [most] bytes. With [partly], [raw] may be only the beginning.
 Uint8List _inflate(Uint8List raw, int most, {bool partly = false}) {

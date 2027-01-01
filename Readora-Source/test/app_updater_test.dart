@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart' hide Hash;
@@ -18,6 +19,7 @@ void main() {
   late Directory dir;
   late HttpServer server;
   late Map<String, Object> pages;
+  final ranges = <String>[];
 
   Future<String> signed(String body, List<int> by) async {
     final pair = await Ed25519().newKeyPairFromSeed(by);
@@ -62,6 +64,18 @@ void main() {
       switch (page) {
         case null:
           r.response.statusCode = 404;
+        case final List<int> b when r.headers.value('range') != null:
+          final range = r.headers.value('range')!.substring(6).split('-');
+          ranges.add(range.join('-'));
+          final from = range[0].isEmpty
+              ? (b.length - int.parse(range[1])).clamp(0, b.length)
+              : int.parse(range[0]);
+          final to = range[0].isEmpty
+              ? b.length
+              : (int.parse(range[1]) + 1).clamp(from, b.length);
+          r.response
+            ..statusCode = 206
+            ..add(b.sublist(from, to));
         case final List<int> b:
           r.response.add(b);
         case final String s:
@@ -83,6 +97,69 @@ void main() {
     expect(isNewerVersion('1.0.9', '1.1.0'), isFalse);
     expect(isNewerVersion('2.0.0-beta', '1.1.0'), isFalse);
     expect(isNewerVersion('../2', '1.1.0'), isFalse);
+  });
+
+  test('downloads only the files that changed', () async {
+    // A ZIP with files that are only put in, not packed.
+    final parts = {
+      'same.dll': utf8.encode('same ' * 50),
+      'data/app.so': utf8.encode('new code'),
+    };
+    final out = BytesBuilder(), list = BytesBuilder();
+    List<int> numbers(List<(int, int)> values) => [
+      for (final (value, size) in values)
+        for (var i = 0; i < size; i++) value >> (8 * i) & 0xFF,
+    ];
+    parts.forEach((name, data) {
+      final common = [
+        (20, 2), (0, 2), (0, 2), (0, 4), (0, 4), //
+        (data.length, 4), (data.length, 4), (name.length, 2), (0, 2),
+      ];
+      list
+        ..add(numbers([(0x02014b50, 4), (20, 2), ...common]))
+        ..add(numbers([(0, 2), (0, 2), (0, 2), (0, 4), (out.length, 4)]))
+        ..add(utf8.encode(name));
+      out
+        ..add(numbers([(0x04034b50, 4), ...common]))
+        ..add(utf8.encode(name))
+        ..add(data);
+    });
+    final start = out.length, size = list.length;
+    out
+      ..add(list.takeBytes())
+      ..add(numbers([(0x06054b50, 4), (0, 8), (size, 4), (start, 4), (0, 2)]));
+    final zip = out.takeBytes();
+    pages[name] = zip;
+    Future<void> sign(String code) async =>
+        pages[UpdateSource.sumsName] = await signed(
+          '${sha256.convert(zip)}  $name\n'
+          '${sha256.convert(parts['same.dll']!)}  $name/same.dll\n'
+          '${sha256.convert(utf8.encode(code))}  $name/data/app.so\n',
+          seed,
+        );
+    await sign('new code');
+    final installed = Directory('${dir.path}/app')..createSync();
+    File('${installed.path}/same.dll').writeAsBytesSync(parts['same.dll']!);
+    final folder = Directory('${dir.path}/download');
+    final found = (await source().check(android: false))!;
+    expect(found.files, hasLength(2));
+    ranges.clear();
+    final path = await source().downloadParts(
+      found,
+      folder,
+      installed: installed,
+    );
+    expect(File('$path/data/app.so').readAsStringSync(), 'new code');
+    expect(File('$path/same.dll').readAsBytesSync(), parts['same.dll']);
+    expect(ranges, hasLength(3));
+
+    // A file that isn't the signed one is never used.
+    await sign('other');
+    final other = (await source().check(android: false))!;
+    expect(
+      await source().downloadParts(other, folder, installed: installed),
+      isNull,
+    );
   });
 
   test('finds and downloads a new version', () async {

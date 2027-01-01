@@ -5,7 +5,9 @@ Installed apps update themselves only to a release that is signed with the proje
 1. Raise the version in `Readora-Source/pubspec.yaml` and in `Readora-Source/lib/core/app_version.dart`, and describe the changes in the changelog.
 2. Push the tag `v<version>`. GitHub builds the Windows zip and the signed APK and adds them to a **draft** release.
 3. On the PC that holds the keys, write `SHA256SUMS.txt` with one line for each file (`sha256sum *.zip *.apk`), and sign it
-   in `Readora-Source`: `dart run tool/sign_release.dart sign <update.key> SHA256SUMS.txt`. Upload it.
+   in `Readora-Source`: `dart run tool/sign_release.dart sign <update.key> SHA256SUMS.txt`. Upload it. Keep the
+   files beside it while signing: each file in the zip then gets its own line, and installed apps download only the
+   files that changed.
 4. Write the release notes, because the app shows them under "What's new". Then publish the draft.
 
 Keep these file names. Installed apps look for them:

@@ -6,6 +6,7 @@
 
 #include <cwchar>
 #include <filesystem>
+#include <fstream>
 #include <functional>
 #include <string>
 #include <system_error>
@@ -16,6 +17,11 @@ namespace fs = std::filesystem;
 namespace update {
 namespace {
 constexpr wchar_t kFlag[] = L"--apply-update";
+// In the folder of the app, until the new version has shown something.
+constexpr wchar_t kPending[] = L"update-pending";
+constexpr wchar_t kPrevious[] = L"previous-version";
+constexpr wchar_t kWentBack[] = L"update-went-back";
+constexpr uintmax_t kStarts = 3;
 
 fs::path With(const fs::path& p, const wchar_t* ending) {
   return p.wstring() + ending;
@@ -75,10 +81,19 @@ bool Replace(const fs::path& from, const fs::path& to) {
       }
     }
   }
+  const fs::path before = to / kPrevious;
+  fs::remove_all(before, e);
   for (const auto& f : files) {
     fs::remove(With(to / f, L".new"), e);
-    fs::remove(With(to / f, L".old"), e);
+    const fs::path old = With(to / f, L".old");
+    if (ok && fs::exists(old, e)) {
+      fs::create_directories((before / f).parent_path(), e);
+      if (Move(old, before / f)) continue;
+    }
+    fs::remove(old, e);
   }
+  // The number of bytes in it is the number of starts.
+  if (ok) std::ofstream(to / kPending, std::ios::trunc);
   return ok;
 }
 
@@ -160,6 +175,58 @@ bool RunIfAsked() {
   const bool ran = argv && Run(argc, argv);
   ::LocalFree(argv);
   return ran;
+}
+
+bool WentBack() {
+  const fs::path exe = OwnPath(), to = exe.parent_path();
+  const fs::path pending = to / kPending, before = to / kPrevious;
+  std::error_code e;
+  // Left by the last time, when these files were in use.
+  for (fs::directory_iterator i(to, e), end; !e && i != end; i.increment(e)) {
+    std::error_code ignored;
+    if (i->path().extension() == L".bad") fs::remove(i->path(), ignored);
+  }
+  e.clear();
+  const uintmax_t starts = fs::file_size(pending, e);
+  if (e || !fs::exists(before / exe.filename(), e)) return false;
+  // One that is just starting doesn't count.
+  if (!AllEnded(exe, 0)) return false;
+  if (starts < kStarts) {
+    std::ofstream(pending, std::ios::app) << '.';
+    return false;
+  }
+  std::vector<fs::path> files;
+  for (fs::recursive_directory_iterator i(before, e), end; !e && i != end; i.increment(e)) {
+    if (i->is_regular_file(e)) files.push_back(i->path().lexically_relative(before));
+  }
+  if (e) return false;
+  // Windows lets a program rename files that it uses, also itself.
+  size_t done = 0;
+  bool ok = true;
+  for (; ok && done < files.size(); ++done) {
+    const fs::path f = to / files[done];
+    if (fs::exists(f, e) && !Move(f, With(f, L".bad"))) {
+      ok = false;
+    } else if (!Move(before / files[done], f)) {
+      Move(With(f, L".bad"), f);
+      ok = false;
+    }
+    if (!ok) break;
+  }
+  if (!ok) {
+    while (done > 0) {
+      const fs::path f = to / files[--done];
+      Move(f, before / files[done]);
+      Move(With(f, L".bad"), f);
+    }
+    return false;
+  }
+  for (const auto& f : files) fs::remove(With(to / f, L".bad"), e);
+  fs::remove_all(before, e);
+  fs::remove(pending, e);
+  std::ofstream(to / kWentBack, std::ios::trunc);
+  Start(exe);
+  return true;
 }
 
 bool AskBeforeClose(HWND window, flutter::BinaryMessenger* messenger) {

@@ -522,6 +522,63 @@ extension _ScreenCare on _ReaderScreenState {
   // Links
   // ---------------------------------------------------------------------------
 
+  /// Shows all that a report would hold, before anything leaves the device.
+  Future<void> _showReport() async {
+    final text = TextEditingController(text: Problems.instance.report());
+    await showDialog<void>(
+      context: context,
+      builder: (context) => GlassDialog(
+        title: const Text('Report a problem'),
+        content: SizedBox(
+          width: 560,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'Nothing is sent from here. Read the report, change what you like, copy it, '
+                'and paste it into a new issue on GitHub. Everyone can read issues.',
+                style: TextStyle(fontSize: 12.5),
+              ),
+              const SizedBox(height: 10),
+              Flexible(
+                child: TextField(
+                  controller: text,
+                  maxLines: null,
+                  style: const TextStyle(fontSize: 12),
+                ),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () {
+              Problems.instance.clear();
+              Navigator.pop(context);
+            },
+            child: const Text('Clear'),
+          ),
+          TextButton(
+            onPressed: () => unawaited(
+              _openLink(
+                Uri.parse('https://github.com/$kUpdateRepo/issues/new'),
+              ),
+            ),
+            child: const Text('Open GitHub'),
+          ),
+          FilledButton(
+            onPressed: () {
+              unawaited(Clipboard.setData(ClipboardData(text: text.text)));
+              notice('Report copied.', kind: ReadoraNotificationKind.success);
+            },
+            child: const Text('Copy'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _openLink(Uri link) async {
     if (!const {'http', 'https', 'mailto'}.contains(link.scheme)) {
       notice(
@@ -545,7 +602,7 @@ extension _ScreenCare on _ReaderScreenState {
               ),
               const SizedBox(height: 10),
               const Text(
-                'It comes from the PDF and opens outside Readora.',
+                'It comes from the document and opens outside Readora.',
                 style: TextStyle(fontSize: 12),
               ),
             ],

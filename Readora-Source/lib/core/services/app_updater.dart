@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../app_version.dart';
 import 'update_config.dart';
+import 'update_parts.dart';
 
 /// The page where people can download the app themselves.
 const String kReleasesPage = 'https://github.com/$kUpdateRepo/releases/latest';
@@ -31,6 +32,9 @@ enum UpdateProblem {
   damaged,
   notSaved,
   notInstalled,
+
+  /// The new version didn't start, so the one before it is back.
+  notStarted,
 }
 
 class UpdateError implements Exception {
@@ -41,12 +45,22 @@ class UpdateError implements Exception {
 }
 
 class Update {
-  const Update(this.version, this.name, this.url, this.hash, this.notes);
+  const Update(
+    this.version,
+    this.name,
+    this.url,
+    this.hash,
+    this.notes, [
+    this.files = const {},
+  ]);
   final String version, name, hash;
 
   /// The release notes. They aren't signed, so they are only shown as plain text.
   final String notes;
   final Uri url;
+
+  /// The signed hashes of the files in the ZIP, by their paths in it. May be empty.
+  final Map<String, String> files;
 }
 
 /// Finds and downloads new releases. A release counts only when its SHA256SUMS.txt is
@@ -131,12 +145,42 @@ class UpdateSource {
       }
       final sums = await _read(client, list);
       if (sums == null) throw const UpdateError(UpdateProblem.incomplete);
-      final hash = (await verifiedSums(sums, publicKey))[name];
+      final signed = await verifiedSums(sums, publicKey);
+      final hash = signed[name];
       if (hash == null) throw const UpdateError(UpdateProblem.incomplete);
-      return Update(version, name, url, hash, '${json['body'] ?? ''}'.trim());
+      return Update(version, name, url, hash, '${json['body'] ?? ''}'.trim(), {
+        for (final MapEntry(:key, :value) in signed.entries)
+          if (key.startsWith('$name/')) key.substring(name.length + 1): value,
+      });
     } finally {
       client.close(force: true);
     }
+  }
+
+  /// Where the files of [update] are put.
+  static Directory unpacked(Update update, Directory folder) => Directory(
+    '${folder.path}${Platform.pathSeparator}'
+    '${update.name.substring(0, update.name.length - 4)}-files',
+  );
+
+  /// Downloads only what changed since this version. Returns the folder with the new one, or
+  /// null when that isn't possible.
+  Future<String?> downloadParts(
+    Update update,
+    Directory folder, {
+    Directory? installed,
+    void Function(double part)? onProgress,
+  }) async {
+    final to = unpacked(update, folder);
+    final done = await fetchUpdateParts(
+      url: update.url,
+      files: update.files,
+      installed: installed ?? File(Platform.resolvedExecutable).parent,
+      to: to,
+      agent: '$kUpdateApp-Updater',
+      onProgress: onProgress,
+    );
+    return done ? to.path : null;
   }
 
   /// Downloads into [folder], which holds nothing else. Returns the finished file.
@@ -323,12 +367,37 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
     }
     await _load();
     notifyListeners();
+    await _confirm();
     await readyToCheck?.timeout(const Duration(minutes: 2), onTimeout: () {});
     _timer = Timer(const Duration(seconds: _firstCheck), () {
       _round();
       // This costs nothing on most rounds: it compares two times.
       _timer = Timer.periodic(const Duration(hours: 1), (_) => _round());
     });
+  }
+
+  /// Tells windows/runner/updater.cpp that this version works, once it shows something. Without
+  /// that, the version before comes back after some starts.
+  Future<void> _confirm() async {
+    if (!Platform.isWindows) return;
+    await WidgetsBinding.instance.waitUntilFirstFrameRasterized;
+    final folder = File(Platform.resolvedExecutable).parent.path;
+    String at(String name) => '$folder${Platform.pathSeparator}$name';
+    try {
+      final wentBack = File(at('update-went-back'));
+      if (await wentBack.exists()) {
+        await wentBack.delete();
+        _state['bad'] = _state['tried'];
+        await _save();
+        _failed(UpdateProblem.notStarted);
+      }
+      final waits = File(at('update-pending'));
+      if (await waits.exists()) await waits.delete();
+      final before = Directory(at('previous-version'));
+      if (await before.exists()) await before.delete(recursive: true);
+    } on FileSystemException {
+      // The next start tries again.
+    }
   }
 
   @override
@@ -367,8 +436,12 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _round() async {
-    if (!online || !auto || step == UpdateStep.ready || step == UpdateStep.ask)
+    if (!online ||
+        !auto ||
+        step == UpdateStep.ready ||
+        step == UpdateStep.ask) {
       return;
+    }
     final now = DateTime.now().millisecondsSinceEpoch;
     final last = _state['checked'] as int? ?? 0;
     // A clock that was set back must not stop the checks. A version that waits is found
@@ -405,7 +478,8 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
     _go(UpdateStep.checking);
     try {
       final found = await _source.check(android: Platform.isAndroid);
-      if (found == null) {
+      // A version that didn't start here is installed only when the person asks for it.
+      if (found == null || !byHand && found.version == _state['bad']) {
         _path = null;
         // Also removes what the last update left.
         if (await _downloads.exists()) {
@@ -418,21 +492,27 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
         notes = found.notes;
         progress = 0;
         _go(UpdateStep.downloading);
-        final file = await _source.download(
-          found,
-          _downloads,
-          onProgress: (part) {
-            if (part - progress < 0.01) return;
-            progress = part;
-            notifyListeners();
-          },
-        );
-        _path = Platform.isWindows ? await unpack(file) : file.path;
+        void onProgress(double part) {
+          if (part > progress && part - progress < 0.01) return;
+          progress = part;
+          notifyListeners();
+        }
+
+        Future<File> whole() =>
+            _source.download(found, _downloads, onProgress: onProgress);
+        _path = Platform.isWindows
+            ? await _source.downloadParts(
+                    found,
+                    _downloads,
+                    onProgress: onProgress,
+                  ) ??
+                  await unpack(await whole())
+            : (await whole()).path;
       }
       _state['found'] = found?.version;
       _state['checked'] = DateTime.now().millisecondsSinceEpoch;
       await _save();
-      _go(found == null ? UpdateStep.current : UpdateStep.ready);
+      _go(_path == null ? UpdateStep.current : UpdateStep.ready);
     } on Exception catch (e) {
       final why = e is UpdateError ? e.problem : UpdateProblem.notSaved;
       byHand ? _failed(why) : _go(UpdateStep.idle);

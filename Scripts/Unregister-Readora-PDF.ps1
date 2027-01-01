@@ -12,6 +12,7 @@ Write-Host "Unregistering Readora PDF association (per-user HKCU)..." -Foregroun
 
 $pathsToRemove = @(
     'HKCU:\Software\Classes\Readora.PDF',
+    'HKCU:\Software\Classes\Readora.Book',
     'HKCU:\Software\Classes\Applications\Readora.exe',
     'HKCU:\Software\Readora'
 )
@@ -27,6 +28,13 @@ $extProgIds = 'HKCU:\Software\Classes\.pdf\OpenWithProgids'
 if (Test-Path -LiteralPath $extProgIds) {
     Remove-ItemProperty -LiteralPath $extProgIds -Name 'Readora.PDF' -ErrorAction SilentlyContinue
     Write-Host "  Removed OpenWithProgids\Readora.PDF"
+}
+
+foreach ($type in @('.epub', '.mobi', '.azw', '.azw3', '.fb2', '.fbz', '.cbz', '.cbt', '.md')) {
+    $ids = "HKCU:\Software\Classes\$type\OpenWithProgids"
+    if (Test-Path -LiteralPath $ids) {
+        Remove-ItemProperty -LiteralPath $ids -Name 'Readora.Book' -ErrorAction SilentlyContinue
+    }
 }
 
 $regApps = 'HKCU:\Software\RegisteredApplications'

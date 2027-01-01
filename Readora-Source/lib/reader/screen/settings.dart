@@ -747,6 +747,21 @@ extension _ScreenSettings on _ReaderScreenState {
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 6,
                         ),
+                        leading: const Icon(
+                          Icons.bug_report_outlined,
+                          size: 19,
+                        ),
+                        title: const Text('Report a problem…'),
+                        onTap: () {
+                          Navigator.pop(dialogContext);
+                          unawaited(_showReport());
+                        },
+                      ),
+                      ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
                         leading: const Icon(Icons.speed_outlined, size: 19),
                         title: const Text('Performance diagnostics…'),
                         onTap: () {

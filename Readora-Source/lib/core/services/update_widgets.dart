@@ -105,6 +105,10 @@ class UpdateTexts {
       "The update can't be saved on this device.",
       'এই ডিভাইসে আপডেট সংরক্ষণ করা যাচ্ছে না।',
     ),
+    UpdateProblem.notStarted => _t(
+      "The new version didn't start, so the one before it is back.",
+      'নতুন সংস্করণ চালু হয়নি, তাই আগেরটি ফিরিয়ে আনা হয়েছে।',
+    ),
     UpdateProblem.notInstalled => _t(
       "The update can't be installed here. Download it instead.",
       'এখানে আপডেট ইনস্টল করা যাচ্ছে না। ডাউনলোড করে নিন।',

@@ -1293,6 +1293,8 @@ extension _ScreenView on _ReaderScreenState {
         unawaited(_showAllTools());
       case ReaderShortcutAction.backup:
         unawaited(_showBackup());
+      case ReaderShortcutAction.reportProblem:
+        unawaited(_showReport());
       case ReaderShortcutAction.toolbarButtons:
         unawaited(showToolbarButtons(context));
       case ReaderShortcutAction.openShortcuts:
