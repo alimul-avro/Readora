@@ -6,6 +6,7 @@
 #include <sstream>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "updater.h"
 #include "utils.h"
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project,
@@ -167,6 +168,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
                                                       lparam);
     if (result) {
       return *result;
+    }
+    if (message == WM_CLOSE &&
+        update::AskBeforeClose(hwnd, flutter_controller_->engine()->messenger())) {
+      return 0;
     }
   }
 

@@ -162,4 +162,21 @@ bool RunIfAsked() {
   return ran;
 }
 
+bool AskBeforeClose(HWND window, flutter::BinaryMessenger* messenger) {
+  // A second WM_CLOSE always closes, also when the app doesn't answer.
+  static bool asked = false;
+  if (asked) return false;
+  asked = true;
+  static const std::string message = R"({"method":"System.requestAppExit","args":[{"type":"cancelable"}]})";
+  messenger->Send("flutter/platform", reinterpret_cast<const uint8_t*>(message.data()), message.size(),
+                  [window](const uint8_t* reply, size_t size) {
+                    if (reply && std::string(reply, reply + size).find("cancel") != std::string::npos) {
+                      asked = false;
+                    } else {
+                      ::PostMessageW(window, WM_CLOSE, 0, 0);
+                    }
+                  });
+  return true;
+}
+
 }  // namespace update
