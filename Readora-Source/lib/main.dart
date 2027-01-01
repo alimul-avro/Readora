@@ -19,6 +19,8 @@ import 'bookmarks/outline_edit.dart';
 import 'bookmarks/safe_copy.dart';
 import 'bookmarks/safe_save.dart';
 import 'core/app_version.dart';
+import 'core/local_sync/local_sync.dart';
+import 'core/local_sync/local_sync_widgets.dart';
 import 'core/services/app_updater.dart';
 import 'core/services/update_widgets.dart';
 import 'explorer/explorer_service.dart';
@@ -44,6 +46,7 @@ import 'reader/reading_toolbar.dart';
 import 'reader/toolbar_visibility.dart';
 import 'reader/view_mode.dart';
 import 'storage/reader_database.dart';
+import 'storage/readora_sync.dart';
 import 'ui/brand.dart';
 import 'ui/brand_logo.dart';
 import 'ui/liquid_glass.dart';
@@ -84,11 +87,21 @@ class _ReadoraAppState extends State<ReadoraApp> {
   );
   ThemeMode themeMode = ThemeMode.system;
 
+  /// Counts arrivals of changes from other devices.
+  final _synced = ValueNotifier(0);
+
+  /// Off until the person turns it on. Only the first window connects, for all windows.
+  LocalSync? localSync;
+
   @override
   void initState() {
     super.initState();
     _loadTheme();
-    if (_isFirstWindow) unawaited(_keepOldUpdateChoice());
+    if (_isFirstWindow) {
+      unawaited(_keepOldUpdateChoice());
+      localSync = readoraSync(database, onApplied: () => _synced.value++);
+      unawaited(localSync!.start());
+    }
   }
 
   Future<void> _loadTheme() async {
@@ -121,6 +134,12 @@ class _ReadoraAppState extends State<ReadoraApp> {
     }
   }
 
+  Future<void> _closeDatabase() async {
+    localSync?.dispose();
+    localSync = null;
+    await database.close();
+  }
+
   Future<void> changeTheme(ThemeMode mode) async {
     setState(() => themeMode = mode);
     try {
@@ -138,7 +157,8 @@ class _ReadoraAppState extends State<ReadoraApp> {
 
   @override
   void dispose() {
-    unawaited(database.close());
+    unawaited(_closeDatabase());
+    _synced.dispose();
     super.dispose();
   }
 
@@ -155,10 +175,12 @@ class _ReadoraAppState extends State<ReadoraApp> {
         themeMode: themeMode,
         onThemeChanged: changeTheme,
         initialLaunch: widget.initialLaunch,
+        localSync: localSync,
+        synced: _synced,
       ),
       builder: (context, child) => UpdateGate(
         active: _isFirstWindow,
-        beforeRestart: database.close,
+        beforeRestart: _closeDatabase,
         child: child ?? const SizedBox.shrink(),
       ),
     );
@@ -172,12 +194,18 @@ class ReaderScreen extends StatefulWidget {
     required this.themeMode,
     required this.onThemeChanged,
     this.initialLaunch,
+    this.localSync,
+    this.synced,
   });
 
   final ReaderDatabase database;
   final ThemeMode themeMode;
   final Future<void> Function(ThemeMode mode) onThemeChanged;
   final ParsedLaunchArgs? initialLaunch;
+  final LocalSync? localSync;
+
+  /// Tells that changes from another device arrived.
+  final Listenable? synced;
 
   @override
   State<ReaderScreen> createState() => _ReaderScreenState();
@@ -288,6 +316,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     controller.addListener(_onViewportChanged);
+    widget.synced?.addListener(_onSynced);
     _initDesktopWindow();
     _loadWorkspace();
     _loadGlass();
@@ -620,6 +649,27 @@ class _ReaderScreenState extends State<ReaderScreen>
     // action (drag end, delete, undo, redo) so unexpected termination cannot
     // lose annotations.
     _markupSaveQueue = _markupSaveQueue.then((_) => _persistMarkup());
+  }
+
+  /// Shows markup that another device added or removed in the open documents.
+  void _onSynced() {
+    _markupSaveQueue = _markupSaveQueue.then((_) async {
+      await _persistMarkup();
+      for (final session in [..._sessions]) {
+        try {
+          final shapes = [
+            for (final raw in await database.loadAnnotations(session.id))
+              ?MarkupShape.decode(raw),
+          ];
+          if (!mounted) return;
+          if (!_sessions.contains(session)) continue;
+          session.markupController.mergeShapes(shapes);
+          if (session.id == documentId) markupController.mergeShapes(shapes);
+        } catch (_) {
+          // They show when the document is opened the next time.
+        }
+      }
+    });
   }
 
   Future<void> _persistMarkup() async {
@@ -1352,6 +1402,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     try {
       await database.ensureDocument(id, name);
       await database.setMissing(id, false);
+      if (digest != null) await database.shareDocument(id, digest);
       restored = await database.loadState(id);
       savedTreeState = await _loadBookmarkTreeState(id);
       final rawAnnotations = await database.loadAnnotations(id);
@@ -1542,12 +1593,15 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> removeFromLibrary(String id) async {
+    final connected = widget.localSync?.devices.isNotEmpty ?? false;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => GlassDialog(
         title: const Text('Remove from library?'),
-        content: const Text(
-          'Reading progress, bookmarks, and markup metadata for this PDF will be removed from Readora. The PDF file itself is not deleted.',
+        content: Text(
+          connected
+              ? 'This PDF leaves the library of this device. Its last page and markup stay on your connected devices, and come back when you open it here again. The PDF file itself is not deleted.'
+              : 'Reading progress, bookmarks, and markup metadata for this PDF will be removed from Readora. The PDF file itself is not deleted.',
         ),
         actions: [
           TextButton(
@@ -1563,7 +1617,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     );
     if (confirmed != true) return;
     try {
-      await database.removeDocument(id);
+      await database.removeDocument(id, keepShared: connected);
       if (documentId == id) setState(() => documentId = null);
       await refreshLibrary();
       notice('Removed from the library. The PDF was not deleted.');
@@ -2044,6 +2098,14 @@ class _ReaderScreenState extends State<ReaderScreen>
                         padding: EdgeInsets.symmetric(horizontal: 6),
                         child: UpdateSettings(),
                       ),
+                      if (widget.localSync != null) ...[
+                        const Divider(),
+                        LocalSyncSettings(
+                          widget.localSync!,
+                          extra: 'Shares the last page, markup and bookmark targets of a PDF that is on both devices. PDF files and their names are never sent.',
+                        ),
+                        const Divider(),
+                      ],
                       ListTile(
                         dense: true,
                         contentPadding: const EdgeInsets.symmetric(
@@ -2833,6 +2895,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       final id = documentId;
       if (id != null) {
         await database.clearBookmarkOverrides(id);
+        await database.shareDocument(id, result.digest);
       }
       if (!mounted) return false;
       setState(() {
@@ -2914,6 +2977,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       final id = documentId;
       if (id != null) {
         await database.clearBookmarkOverrides(id);
+        await database.shareDocument(id, staged.digest);
       }
       final position = currentDestination();
       if (!mounted) return false;
@@ -3049,6 +3113,7 @@ class _ReaderScreenState extends State<ReaderScreen>
           singlePage: singlePage,
           rotation: rotationQuarterTurns,
         );
+        await database.shareDocument(savedId, digest);
       } catch (_) {}
       if (!mounted) return true;
       setState(() {
@@ -3268,6 +3333,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         singlePage: singlePage,
         rotation: rotationQuarterTurns,
       );
+      await database.shareDocument(savedId, staged.digest);
     } catch (_) {
       notice('The copy was saved, but its reading state could not be stored.');
     }

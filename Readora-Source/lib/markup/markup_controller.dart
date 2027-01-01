@@ -118,6 +118,18 @@ class MarkupController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Takes over shapes that another device changed. A shape that is being drawn goes on.
+  void mergeShapes(List<MarkupShape> shapes) {
+    String text(List<MarkupShape> all) =>
+        (all.map((s) => s.encode()).toList()..sort()).join('\n');
+    if (text(shapes) == text(_shapes)) return;
+    final draft = _draft, selected = _selectedId;
+    loadShapes(shapes);
+    _draft = draft;
+    if (_shapes.any((s) => s.id == selected)) _selectedId = selected;
+    notifyListeners();
+  }
+
   /// Clears all document-specific state when closing a PDF.
   void clearDocument() {
     _shapes.clear();
