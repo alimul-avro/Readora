@@ -1,8 +1,9 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../core/fold_text.dart';
 import '../ui/liquid_glass.dart';
 import 'text_marks.dart';
+import '../ui/language.dart';
 
 enum MarkOrder {
   page('By page'),
@@ -111,16 +112,16 @@ class _MarksDialogState extends State<_MarksDialog> {
                         Expanded(
                           child: TextField(
                             controller: _query,
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               isDense: true,
-                              prefixIcon: Icon(Icons.search, size: 18),
-                              hintText: 'Search in them',
+                              prefixIcon: const Icon(Icons.search, size: 18),
+                              hintText: tr('Search in them'),
                             ),
                             onChanged: (_) => setState(() {}),
                           ),
                         ),
                         PopupMenuButton<MarkOrder>(
-                          tooltip: 'Order',
+                          tooltip: tr('Order'),
                           icon: const Icon(Icons.sort),
                           onSelected: (order) => setState(() => _order = order),
                           itemBuilder: (context) => [
@@ -192,7 +193,7 @@ class _MarksDialogState extends State<_MarksDialog> {
     subtitle: Text('Page ${mark.page}'),
     trailing: IconButton(
       icon: const Icon(Icons.delete_outline, size: 19),
-      tooltip: 'Remove',
+      tooltip: tr('Remove'),
       onPressed: () {
         widget.onRemove(mark);
         setState(() {});

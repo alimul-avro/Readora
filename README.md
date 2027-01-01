@@ -10,7 +10,7 @@
 
 <p align="center">
   <strong>Your Reading. Your Way.</strong><br>
-  A fast, private, offline-first PDF reader for <strong>Windows</strong> and <strong>Android</strong>.
+  A fast, private, offline-first PDF and book reader for <strong>Windows</strong> and <strong>Android</strong>.
 </p>
 
 <p align="center">
@@ -94,6 +94,7 @@ Readora is private by default. **It makes no connection until you allow it**, an
 | **Update automatically** | Looks for a new version once a day. Windows installs it when you close Readora. Android downloads on Wi-Fi only and installs while you aren't using Readora. |
 | **Check for updates** | Looks now, downloads the new version and shows what changed. |
 
+- On Windows only the files that changed are downloaded. When a new version doesn't start, the one before comes back by itself.
 - Every update must be signed with the project's own key. Readora refuses a file that is unsigned, changed or damaged, and keeps the old version when an install fails.
 - Android has one network permission for everything. It can't be limited to updates, so the **Internet access** switch is enforced by Readora itself. The code is in [`app_updater.dart`](Readora-Source/lib/core/services/app_updater.dart).
 - On Android, the first update may ask you to allow Readora to install updates.
@@ -117,6 +118,9 @@ Readora is built for long reading sessions. It opens local PDFs fast, remembers 
 - **More for reading.** Page thumbnails, printing, auto-scroll, cropping of white margins, bookmarks made from headings, and bookmark import and export.
 - **Reads to you, and fits small screens.** A text-only view, reading aloud with the voice of your device, two pages side by side, and the time left in the chapter.
 - **Page tools and forms.** Turn, delete and reorder pages, merge, split or shrink PDFs, and fill in forms.
+- **More than PDF.** EPUB, MOBI, AZW3, FB2, CBZ and CBT comics, Word, OpenDocument, RTF, text, Markdown and web files. Books protected by a shop (DRM) and RAR or 7-Zip comics can't be opened.
+- **Light or heavy.** Light mode saves memory and battery, heavy mode keeps more pages ready. Pages are equally sharp in both.
+- **Your colors and your language.** Ten themes in light and dark, strong contrast, and the app in English or Bangla.
 - **Your keys.** Every important function can have the keyboard shortcut that you choose.
 - **A private library.** Cover pictures, a search inside all PDFs on your device, and a lock with PIN or fingerprint. The lock covers the app and does not encrypt the PDFs.
 - **Saves into the same PDF.** Changes are saved by themselves, or by hand if you turn that off in Settings. Bookmarks are standard PDF bookmarks, so other PDF readers show them too. A save adds only the change to the end of the file, is checked, and is undone if anything is wrong. Save As and Save a Copy are there too. Digitally signed PDFs, and PDFs whose author forbids changes, are refused for edits.

@@ -222,7 +222,7 @@ extension _ScreenMarks on _ReaderScreenState {
     if (localPath == null) return;
     void add(String label, VoidCallback action) => items.add(
       ContextMenuButtonItem(
-        label: label,
+        label: tr(label),
         onPressed: () {
           params.dismissContextMenu();
           action();
@@ -346,7 +346,7 @@ extension _ScreenMarks on _ReaderScreenState {
           autofocus: !existing,
           minLines: 3,
           maxLines: 8,
-          decoration: const InputDecoration(hintText: 'Text of the note'),
+          decoration: InputDecoration(hintText: tr('Text of the note')),
         ),
         actions: [
           if (existing)

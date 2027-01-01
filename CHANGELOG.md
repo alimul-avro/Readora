@@ -17,6 +17,20 @@
 - **Forms** can be filled in and are saved in the PDF.
 - **Library:** cover pictures and a search inside all PDFs, without an index in the background.
 - **App lock** with a PIN, and with fingerprint or face on Android 10 and later. It keeps others out of Readora but does not encrypt the PDFs.
+- **More books.** EPUB, MOBI, AZW, AZW3 and PRC without protection, FB2, comics (CBZ and CBT), Word, OpenDocument, RTF, text, Markdown and web files open in a reading view of their own, with contents, bookmarks, highlights, notes, search, reading aloud, and text size, spacing and width to choose. Bookmarks and highlights of these books are kept in Readora, not in the file. Books protected by a shop (DRM), RAR and 7-Zip comics, DJVU, CHM and XPS can't be opened.
+- **Light and heavy mode** in Settings. Light is the default and uses little memory. Heavy keeps more pages and tabs ready. Pages look equally sharp in both.
+- **Ten color themes**, each in light and dark, with true black for OLED screens and a strong contrast option.
+- **Bangla** as a language of the app, in Settings. Menus of the system and of text fields stay in the language of the device.
+- **Search** shows results while it runs, with the words around them, marks beside the scroll bar, whole words, accents and recent searches.
+- **Highlights and drawing:** change the size of a highlight, drag notes, sort and search the list, an eraser for parts of a line, pen pressure, and drawings saved into the PDF itself.
+- **Bookmarks:** rename in the list, use the arrow keys, sort by page, and find double or broken ones. On wide screens they can stay beside the page.
+- **Library:** sort, select several, folders, thin progress bars, undo after removing, and moved PDFs are recognized by their content.
+- **All tools** (`Ctrl+K`) finds every function by its name. The buttons of the toolbar can be chosen.
+- **Backup** of settings, shortcuts, library and reading places into one file.
+- **Care for PDFs:** repair of a copy of a damaged PDF, tidying after many saves, and notice when another program changed the PDF. Changes that were not saved come back after a crash.
+- **Privacy:** ask before a link opens, and hide Readora from screenshots.
+- **Report a problem** shows the whole report first. Nothing is sent by Readora.
+- **Updates on Windows** download only the files that changed, and the version before comes back when a new one doesn't start.
 
 ### Changed
 - **Saving bookmarks** writes only the change, usually a few KB, to the end of the same PDF. Readora no longer rewrites the whole file and no longer keeps copies in a `Readora Backups` folder. Existing backup folders are left as they are.

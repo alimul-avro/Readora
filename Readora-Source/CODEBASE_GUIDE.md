@@ -15,7 +15,7 @@
 | **Entry Points** | `lib/main.dart`, `windows/runner/main.cpp`, `android/app/src/main/kotlin/app/readora/readora/MainActivity.kt` |
 | **PDF Rendering** | `pdfrx` (`^3.0.2`, PDFium native engine) with bounded decoded page-image cache (64 MB cap) |
 | **PDF Mutation** | `pdf_document` (`^16.1.0`) & `pdf_cos` (`^16.1.0`) — incremental append-only COS updates in worker isolates |
-| **State Management** | `flutter_riverpod` (`ProviderScope`) + modular `ChangeNotifier` / controller classes + `WorkspaceSessionManager` |
+| **State Management** | Modular `ChangeNotifier` / controller classes + `WorkspaceSessionManager` |
 | **Database** | Drift (`^2.35.4`) + `drift_flutter` (`^0.3.1`) SQLite (`readora` DB, WAL mode for multi-window safety, additive migrations) |
 | **Design System** | 4-tier Apple-inspired Liquid Glass (`clear`, `frosted`, `sheet`, `ambient` + `solid` fallback) & **Concept A — Lumina Fold** branding |
 
@@ -26,7 +26,9 @@
 ```text
 Readora-Source/
 ├── lib/
-│   ├── main.dart                     # App shell, startup args, reader/library host
+│   ├── main.dart                     # App shell, startup args, fields and build of the reader screen
+│   ├── book/                         # Books that are not PDFs: formats, model, reading screen, notes
+│   ├── core/                         # Preferences, app lock, updater, problem report
 │   ├── bookmarks/                    # PDF-native outline editing, move engine, safe save/copy, Android SAF bridge
 │   ├── explorer/                     # Built-in Mini File Explorer (Windows filesystem & Android SAF folders)
 │   ├── library/                      # Recent documents Library UI (grid/list, search, pin, relink)
@@ -41,7 +43,6 @@ Readora-Source/
 ├── windows/runner/                   # Win32 host (single-instance activation, WM_COPYDATA, multi-window args, icon)
 ├── android/app/src/main/             # AndroidManifest (PDF intents) & MainActivity.kt (SAF streaming, save, folders, intents)
 ├── test/                             # Flutter unit & widget tests
-├── integration_test/                 # Windows/PDFium end-to-end integration tests
 ├── tooling/outline_check/            # Framework-independent pure-Dart isolated test harness
 └── docs/                             # Detailed technical guides (platform integration, saving, workspace, performance)
 ```
@@ -67,6 +68,12 @@ Readora-Source/
 | **Markup & PDF export** | `lib/markup/markup_controller.dart`, `markup_overlay.dart`, `markup_painter.dart`, `markup_exporter.dart` | `lib/markup/markup_models.dart`, `markup_coordinates.dart` | `DEVELOPER_GUIDE.md` |
 | **Library & recent documents** | `lib/library/library_panel.dart` | `lib/storage/reader_database.dart` | `CODEBASE_GUIDE.md` |
 | **Database & migrations** | `lib/storage/reader_database.dart` | `test/reader_database_test.dart`, `test/reader_database_upgrade_test.dart` | `CODEBASE_GUIDE.md` (§E) |
+| **Reader screen** | `lib/reader/screen/*.dart` (parts of `main.dart`) | `lib/reader/reader_tools.dart` | `CODEBASE_GUIDE.md` |
+| **Books that are not PDFs** | `lib/book/book_formats.dart`, `mobi.dart`, `book_files.dart`, `book_markup.dart`, `book_screen.dart` | `lib/reader/screen/books.dart`, `lib/book/book_notes.dart` | `CODEBASE_GUIDE.md` |
+| **Light and heavy mode, themes** | `lib/core/preferences.dart`, `lib/core/preference_widgets.dart` | `lib/ui/brand.dart` | `CODEBASE_GUIDE.md` |
+| **Languages** | `lib/ui/language.dart` (`Text`, `Text.own`, `tr`), `lib/ui/bangla.dart` | `test/language_test.dart` | `CODEBASE_GUIDE.md` |
+| **Updates** | `lib/core/services/app_updater.dart`, `update_parts.dart`, `windows/runner/updater.cpp` | `tool/sign_release.dart` | `RELEASING.md` |
+| **Speed and save checks** | `test/speed_test.dart`, `test/save_kinds_test.dart` | `test/plain_pdf.dart` | `CODEBASE_GUIDE.md` |
 | **Branding & Liquid Glass UI** | `lib/ui/liquid_glass.dart`, `lib/ui/brand.dart`, `lib/ui/brand_logo.dart` | `tool/generate_lumina_fold_assets.ps1`, `assets/branding/` | `DEVELOPER_GUIDE.md` |
 
 ---
@@ -92,7 +99,7 @@ Readora-Source/
 
 Implemented in `lib/storage/reader_database.dart` (Drift `GeneratedDatabase`, SQLite file `readora`).
 
-- **Current schema version**: **v5** (WAL mode enabled for concurrent native Windows windows; strictly additive migrations).
+- **Current schema version**: **v6** (WAL mode enabled for concurrent native Windows windows; strictly additive migrations).
 - **Tables**:
   - `documents`: `id` (PK URI), `name`, `last_opened`, `pinned`, `page`, `x`, `y`, `zoom`, `history` (JSON), `fit_mode`, `single_page`, `missing`, `rotation` (v3).
   - `settings`: `key` (PK), `value` — stores `theme`, `glass`, `toolbar_autohide_enabled`, `toolbar_autohide_delay_ms`, `bookmark_autohide_enabled`, `bookmark_autohide_delay_ms`, `bookmark_dnd_enabled`, `active_document`, `workspace_mode`, `reading_filter`, `reading_brightness`, `explorer_last_path`, `notifications_enabled`.

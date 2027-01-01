@@ -1,7 +1,8 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:pdfrx/pdfrx.dart';
 
 import '../ui/liquid_glass.dart';
+import '../ui/language.dart';
 
 /// Small pictures of all pages. Only those in view are drawn. Returns the page that was chosen.
 Future<int?> showPageThumbnails(
@@ -63,7 +64,7 @@ class _Thumbnail extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
       button: true,
-      label: 'Page $page',
+      label: tr('Page $page'),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: () => Navigator.pop(context, page),

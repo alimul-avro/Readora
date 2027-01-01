@@ -1,8 +1,9 @@
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../ui/liquid_glass.dart';
 import 'app_lock.dart';
+import '../ui/language.dart';
 
 /// Switches the lock on, or changes it after asking for the PIN.
 Future<void> showAppLockSettings(
@@ -75,7 +76,7 @@ TextField _pinField(
   obscureText: true,
   keyboardType: TextInputType.number,
   inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-  decoration: InputDecoration(labelText: label, errorText: error),
+  decoration: InputDecoration(labelText: tr(label), errorText: error),
   onSubmitted: onSubmitted == null ? null : (_) => onSubmitted(),
 );
 

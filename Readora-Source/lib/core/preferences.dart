@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
+import '../ui/language.dart';
+
 /// How much memory and processor time Readora uses to be quick. The pages are equally sharp in both.
 enum Effort {
   light('Light', 'Uses little memory and battery. Best for most devices.'),
@@ -58,6 +60,7 @@ class Preferences extends ChangeNotifier {
     } on FormatException {
       _values = {};
     }
+    Language.choose(language);
     notifyListeners();
   }
 
@@ -95,7 +98,10 @@ class Preferences extends ChangeNotifier {
 
   /// `en`, `bn`, or empty for the language of the system.
   String get language => _get('language', '');
-  set language(String value) => _set('language', value);
+  set language(String value) {
+    _set('language', value);
+    Language.choose(value);
+  }
 
   /// Shows the bookmarks beside the page instead of above it, where there is room.
   bool get panelBeside => _get('panel_beside', Platform.isAndroid);

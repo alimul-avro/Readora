@@ -1,11 +1,12 @@
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:pdfrx/pdfrx.dart';
 
 import '../bookmarks/pdf_pages.dart';
 import '../ui/liquid_glass.dart';
+import '../ui/language.dart';
 
 /// What the user wants done with the pages: a change of this PDF, or some as a new PDF.
 typedef PagesChoice = ({PagesChange? change, List<int>? extract});
@@ -82,7 +83,7 @@ class _OrganizePagesState extends State<_OrganizePages> {
           autofocus: true,
           keyboardType: TextInputType.number,
           inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          decoration: InputDecoration(hintText: '1 to ${_order.length}'),
+          decoration: InputDecoration(hintText: tr('1 to ${_order.length}')),
           onSubmitted: (text) => Navigator.pop(context, text),
         ),
         actions: [
@@ -110,7 +111,7 @@ class _OrganizePagesState extends State<_OrganizePages> {
     Widget button(IconData icon, String tooltip, VoidCallback? action) =>
         IconButton(
           icon: Icon(icon, size: 20),
-          tooltip: tooltip,
+          tooltip: tr(tooltip),
           onPressed: action,
         );
     return GlassDialog(
@@ -273,7 +274,7 @@ class _OrganizePagesState extends State<_OrganizePages> {
     return Semantics(
       button: true,
       selected: chosen,
-      label: 'Page ${page + 1}, now at place ${index + 1}',
+      label: tr('Page ${page + 1}, now at place ${index + 1}'),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
         onTap: () =>

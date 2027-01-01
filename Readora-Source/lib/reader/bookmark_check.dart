@@ -1,8 +1,9 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../bookmarks/outline_diff.dart';
 import '../core/fold_text.dart';
 import '../ui/liquid_glass.dart';
+import '../ui/language.dart';
 
 enum BookmarkProblem {
   double('Same title and page as another one'),
@@ -104,12 +105,12 @@ Future<Set<String>?> showBookmarkCheck(
                 dense: true,
                 controlAffinity: ListTileControlAffinity.leading,
                 value: chosen.contains(fault.id),
-                title: Text(fault.title, maxLines: 2),
+                title: Text.own(fault.title, maxLines: 2),
                 subtitle: Text(
                   [
-                    fault.problem.label,
-                    if (fault.page != null) 'page ${fault.page}',
-                    if (fault.trail.isNotEmpty) 'in ${fault.trail}',
+                    tr(fault.problem.label),
+                    if (fault.page != null) tr('page ${fault.page}'),
+                    if (fault.trail.isNotEmpty) tr('in ${fault.trail}'),
                   ].join(' · '),
                 ),
                 onChanged: (on) => setState(

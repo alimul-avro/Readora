@@ -1,10 +1,11 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../platform/speech.dart';
 import '../ui/liquid_glass.dart';
+import '../ui/language.dart';
 
 /// Reads a document aloud, sentence by sentence, and turns the pages.
 class ReadAloud extends ChangeNotifier {
@@ -167,7 +168,7 @@ class ReadAloudBar extends StatelessWidget {
             if (reading.sentence.isNotEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: Text(
+                child: Text.own(
                   reading.sentence,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,

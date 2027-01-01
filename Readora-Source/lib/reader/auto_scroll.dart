@@ -1,8 +1,9 @@
 import 'package:flutter/scheduler.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:pdfrx/pdfrx.dart';
 
 import '../ui/liquid_glass.dart';
+import '../ui/language.dart';
 
 /// Scrolls the PDF by itself and lets the reader pause it and change its speed.
 class AutoScrollBar extends StatefulWidget {

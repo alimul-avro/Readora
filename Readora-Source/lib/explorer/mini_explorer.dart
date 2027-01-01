@@ -2,11 +2,12 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../book/book.dart';
 import '../ui/liquid_glass.dart';
 import 'explorer_service.dart';
+import '../ui/language.dart';
 
 /// Compact floating Liquid Glass Mini Explorer allowing users to browse folders,
 /// all available Windows drives (`A:–Z:`), and Android SAF folder trees with
@@ -442,7 +443,7 @@ class _MiniExplorerPanelState extends State<MiniExplorerPanel>
 
   Widget _buildSortButton(BuildContext context) =>
       PopupMenuButton<ExplorerSortOrder>(
-        tooltip: 'Sort folders and files',
+        tooltip: tr('Sort folders and files'),
         icon: const Icon(Icons.sort_rounded, size: 16),
         padding: EdgeInsets.zero,
         constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -662,7 +663,7 @@ class _MiniExplorerPanelState extends State<MiniExplorerPanel>
               onChanged: (v) => setState(() => _query = v),
               decoration: InputDecoration(
                 isDense: true,
-                hintText: 'Filter folders and files',
+                hintText: tr('Filter folders and files'),
                 prefixIcon: const Icon(Icons.search, size: 16),
                 suffixIcon: _query.isEmpty
                     ? null
@@ -820,7 +821,7 @@ class _MiniExplorerPanelState extends State<MiniExplorerPanel>
                                 ? scheme.primary
                                 : scheme.tertiary,
                           ),
-                          title: Text(
+                          title: Text.own(
                             entry.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,

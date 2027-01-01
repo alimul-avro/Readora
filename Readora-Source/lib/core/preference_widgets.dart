@@ -1,9 +1,10 @@
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../ui/brand.dart';
 import 'preferences.dart';
+import '../ui/language.dart';
 
 const _tilePadding = EdgeInsets.symmetric(horizontal: 6);
 const _small = TextStyle(fontSize: 11);
@@ -63,6 +64,21 @@ class LookSettings extends StatelessWidget {
                 onTap: () => p.palette = palette.name,
               ),
           ],
+        ),
+      ),
+      ListTile(
+        dense: true,
+        contentPadding: _tilePadding,
+        title: const Text('Language'),
+        trailing: DropdownButton<String>(
+          value: const {'en', 'bn'}.contains(p.language) ? p.language : '',
+          underline: const SizedBox.shrink(),
+          items: const [
+            DropdownMenuItem(value: '', child: Text('Like the system')),
+            DropdownMenuItem(value: 'en', child: Text('English')),
+            DropdownMenuItem(value: 'bn', child: Text('বাংলা')),
+          ],
+          onChanged: (value) => p.language = value ?? '',
         ),
       ),
       _switch(

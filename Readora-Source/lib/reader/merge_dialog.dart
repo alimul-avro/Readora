@@ -1,8 +1,9 @@
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../bookmarks/pdf_pages.dart';
 import '../ui/liquid_glass.dart';
+import '../ui/language.dart';
 
 /// A PDF to merge. On Android it is a copy of the document [uri] with the fingerprint [digest].
 typedef MergeItem = ({
@@ -80,14 +81,14 @@ class _MergeDialogState extends State<_MergeDialog> {
                     dense: true,
                     contentPadding: const EdgeInsets.only(right: 36),
                     leading: Text('${index + 1}.'),
-                    title: Text(
+                    title: Text.own(
                       item.name,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
                     trailing: IconButton(
                       icon: const Icon(Icons.close, size: 18),
-                      tooltip: 'Leave out',
+                      tooltip: tr('Leave out'),
                       onPressed: () => setState(() => _items.removeAt(index)),
                     ),
                   );
@@ -177,8 +178,8 @@ Future<List<List<int>>?> showSplit(
                   FilteringTextInputFormatter.allow(RegExp(r'[\d,\-\s]')),
                 ],
                 decoration: InputDecoration(
-                  labelText: 'Parts',
-                  hintText: '1-3, 4-10, 11',
+                  labelText: tr('Parts'),
+                  hintText: tr('1-3, 4-10, 11'),
                   errorText: error,
                 ),
                 onSubmitted: (_) => submit(),

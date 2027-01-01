@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../book/book.dart';
 import '../core/fold_text.dart';
@@ -8,6 +8,7 @@ import '../core/preferences.dart';
 import '../ui/brand_logo.dart';
 import '../ui/liquid_glass.dart';
 import 'covers.dart';
+import '../ui/language.dart';
 
 enum LibrarySort {
   recent('Last opened'),
@@ -238,7 +239,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
       selected.isEmpty ? widget.onOpen(idOf(row)) : _toggle(row);
 
   Widget menuFor(Map<String, Object?> row) => PopupMenuButton<String>(
-    tooltip: 'Library actions',
+    tooltip: tr('Library actions'),
     onSelected: (action) => switch (action) {
       'pin' => widget.onTogglePin(idOf(row)),
       'select' => _toggle(row),
@@ -392,11 +393,11 @@ class _LibraryPanelState extends State<LibraryPanel> {
                         size: 19,
                         color: scheme.onSurfaceVariant,
                       ),
-                      hintText: 'Search your library',
+                      hintText: tr('Search your library'),
                       suffixIcon: search.text.isEmpty
                           ? null
                           : IconButton(
-                              tooltip: 'Clear search',
+                              tooltip: tr('Clear search'),
                               onPressed: () {
                                 search.clear();
                                 setState(() {});
@@ -500,7 +501,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
               ),
               const SizedBox(height: 6),
               Expanded(
-                child: Text(
+                child: Text.own(
                   nameOf(row),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
@@ -541,7 +542,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
             borderRadius: BorderRadius.circular(16),
           ),
           leading: coverFor(row, width: 34),
-          title: Text(
+          title: Text.own(
             nameOf(row),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -565,7 +566,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
                     : quiet,
               ),
               if (folderOf(row) case final folder?)
-                Text(
+                Text.own(
                   folder,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,

@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:isolate';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:pdf_cos/pdf_cos.dart';
 import 'package:pdf_document/pdf_document.dart';
 
@@ -9,6 +9,7 @@ import '../core/preferences.dart';
 import '../explorer/explorer_service.dart';
 import '../ui/liquid_glass.dart';
 import '../workspace/document_session.dart';
+import '../ui/language.dart';
 
 /// Actual document metadata extracted from a PDF file without inventing fields.
 class PdfDocumentMetadata {

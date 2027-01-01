@@ -1,7 +1,8 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../ui/liquid_glass.dart';
 import 'notification_center.dart';
+import '../ui/language.dart';
 
 /// Original Readora floating Liquid Glass notification capsule inspired by
 /// compact top-of-screen dynamic status pills.
@@ -170,7 +171,7 @@ class _CapsuleBody extends StatelessWidget {
                 onTap: onDismiss,
                 borderRadius: BorderRadius.circular(999),
                 child: Tooltip(
-                  message: 'Dismiss notification',
+                  message: tr('Dismiss notification'),
                   child: Padding(
                     padding: const EdgeInsets.all(4),
                     child: Icon(
@@ -267,7 +268,7 @@ Future<void> showNotificationHistoryDialog(
                         ),
                       ),
                       trailing: IconButton(
-                        tooltip: 'Remove',
+                        tooltip: tr('Remove'),
                         icon: const Icon(Icons.close, size: 16),
                         onPressed: () => center.removeHistoryItem(item.id),
                       ),

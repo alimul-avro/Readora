@@ -1,4 +1,6 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
+
+import 'language.dart';
 
 /// Official **Concept A — Lumina Fold** brand mark and wordmark lockups for
 /// Readora. Renders cleanly as resolution-independent vectors on both light

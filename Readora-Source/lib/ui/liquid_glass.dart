@@ -1,8 +1,9 @@
 import 'dart:ui' show ImageFilter;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import 'brand.dart';
+import 'language.dart';
 
 /// How much backdrop sampling floating Liquid Glass surfaces perform.
 ///
@@ -364,9 +365,9 @@ class GlassBubble extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     return Semantics(
       button: true,
-      label: tooltip,
+      label: tr(tooltip),
       child: Tooltip(
-        message: tooltip,
+        message: tr(tooltip),
         child: GlassSurface(
           tier: GlassTier.clear,
           borderRadius: 999,
@@ -504,7 +505,7 @@ class GlassIconButton extends StatelessWidget {
     final colors = GlassColors.of(context, tier: GlassTier.clear);
     return IconButton(
       onPressed: onPressed,
-      tooltip: tooltip,
+      tooltip: tr(tooltip),
       iconSize: iconSize,
       padding: EdgeInsets.zero,
       visualDensity: VisualDensity.compact,
@@ -562,7 +563,7 @@ class GlassPageChip extends StatelessWidget {
     final scheme = Theme.of(context).colorScheme;
     final colors = GlassColors.of(context, tier: GlassTier.clear);
     return Tooltip(
-      message: tooltip,
+      message: tr(tooltip),
       child: TextButton(
         onPressed: onPressed,
         style: TextButton.styleFrom(

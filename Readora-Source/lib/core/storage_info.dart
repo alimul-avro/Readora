@@ -1,10 +1,11 @@
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:path_provider/path_provider.dart';
 
 import '../explorer/explorer_service.dart';
 import '../ui/liquid_glass.dart';
+import '../ui/language.dart';
 
 typedef StoragePart = ({String label, int bytes, bool temporary});
 

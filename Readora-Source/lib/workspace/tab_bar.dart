@@ -1,7 +1,8 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../ui/liquid_glass.dart';
 import 'document_session.dart';
+import '../ui/language.dart';
 
 /// Compact Liquid Glass multi-document Tab Bar for Windows & Android Tab Mode.
 ///
@@ -75,7 +76,7 @@ class DocumentTabBar extends StatelessWidget {
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Flexible(
-                        child: Text(
+                        child: Text.own(
                           active.name,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -219,7 +220,7 @@ class DocumentTabBar extends StatelessWidget {
                       : Icons.picture_as_pdf_outlined,
                   size: 18,
                 ),
-                title: Text(
+                title: Text.own(
                   sessions[i].name,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -343,7 +344,7 @@ class _DesktopTabChip extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(right: 5),
                       child: Tooltip(
-                        message: 'Unsaved changes',
+                        message: tr('Unsaved changes'),
                         child: Icon(
                           Icons.circle,
                           size: 7,
@@ -355,7 +356,7 @@ class _DesktopTabChip extends StatelessWidget {
                     Padding(
                       padding: const EdgeInsets.only(right: 4),
                       child: Tooltip(
-                        message: 'Read-only document',
+                        message: tr('Read-only document'),
                         child: Icon(
                           Icons.lock_outline,
                           size: 13,
@@ -364,7 +365,7 @@ class _DesktopTabChip extends StatelessWidget {
                       ),
                     ),
                   Flexible(
-                    child: Text(
+                    child: Text.own(
                       session.name,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

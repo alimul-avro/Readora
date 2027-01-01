@@ -1,7 +1,8 @@
 import 'package:flutter/rendering.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../ui/liquid_glass.dart';
+import '../ui/language.dart';
 
 /// Visual reading filters applied strictly to the rendered PDF viewport.
 ///
@@ -324,7 +325,7 @@ class ReadingFilterDialog extends StatelessWidget {
                     min: ReadingFilterSettings.minBrightness,
                     max: ReadingFilterSettings.maxBrightness,
                     divisions: 18,
-                    label: '$pct%',
+                    label: tr('$pct%'),
                     onChanged: (v) =>
                         onChanged(settings.copyWith(brightness: v)),
                   ),

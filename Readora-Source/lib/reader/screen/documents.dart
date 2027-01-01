@@ -1167,8 +1167,8 @@ extension _ScreenDocuments on _ReaderScreenState {
           enableSuggestions: false,
           autocorrect: false,
           decoration: InputDecoration(
-            labelText: 'Password',
-            errorText: wrong ? 'That password is not right.' : null,
+            labelText: tr('Password'),
+            errorText: tr(wrong ? 'That password is not right.' : null),
           ),
           onSubmitted: (value) => Navigator.pop(context, value),
         ),

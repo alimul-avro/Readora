@@ -1,11 +1,12 @@
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../core/fold_text.dart';
 import '../core/preferences.dart';
 import '../ui/liquid_glass.dart';
 import 'reader_shortcuts.dart';
 import 'reading_toolbar.dart';
+import '../ui/language.dart';
 
 /// The actions that hold all words of [query]. Headings stay only without a query.
 List<ReaderMenuAction> findTools(List<ReaderMenuAction> tools, String query) {
@@ -22,7 +23,8 @@ List<ReaderMenuAction> findTools(List<ReaderMenuAction> tools, String query) {
       continue;
     }
     final text = foldText(
-      '${tool.label} ${tool.shortcut?.label ?? ''} $heading',
+      '${tool.label} ${tool.shortcut?.label ?? ''} $heading '
+      '${tr(tool.label)} ${tr(tool.shortcut?.label ?? '')} ${tr(heading)}',
     ).text;
     if (words.every(text.contains)) found.add(tool);
   }
@@ -100,10 +102,10 @@ class _AllToolsState extends State<_AllTools> {
                 },
                 child: TextField(
                   autofocus: true,
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     isDense: true,
-                    prefixIcon: Icon(Icons.search, size: 18),
-                    hintText: 'What do you want to do?',
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    hintText: tr('What do you want to do?'),
                   ),
                   onChanged: (text) => setState(() {
                     _shown = findTools(widget.tools, text);

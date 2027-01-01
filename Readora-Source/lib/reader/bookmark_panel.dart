@@ -6,7 +6,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/rendering.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:pdfrx/pdfrx.dart';
 
 import 'reader_shortcuts.dart';
@@ -17,6 +17,7 @@ import '../core/fold_text.dart';
 import '../ui/liquid_glass.dart';
 import '../workspace/workspace_layout.dart';
 import 'bookmark_tree_state.dart';
+import '../ui/language.dart';
 
 /// Signature for non-structural bookmark commands (`destination`, `add`,
 /// `rename`, `delete`); the panel reports the requested command, outline path,
@@ -1597,19 +1598,21 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
       child: Column(
         children: [
           IconButton(
-            tooltip: 'Expand bookmarks',
+            tooltip: tr('Expand bookmarks'),
             onPressed: widget.onToggleCollapse,
             icon: const Icon(Icons.chevron_right),
           ),
           IconButton(
-            tooltip: 'Add bookmark',
+            tooltip: tr('Add bookmark'),
             onPressed: widget.busy ? null : widget.onAdd,
             icon: const Icon(Icons.add),
           ),
           IconButton(
-            tooltip: ReaderShortcuts.tooltip(
-              'Collapse to bubble',
-              ReaderShortcutAction.toggleBookmarkPanel,
+            tooltip: tr(
+              ReaderShortcuts.tooltip(
+                'Collapse to bubble',
+                ReaderShortcutAction.toggleBookmarkPanel,
+              ),
             ),
             onPressed: widget.onClose,
             icon: const Icon(Icons.close),
@@ -1650,7 +1653,7 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
         mainAxisSize: MainAxisSize.min,
         children: [
           Tooltip(
-            message: 'Decrease bookmark text size',
+            message: tr('Decrease bookmark text size'),
             child: InkWell(
               onTap: widget.fontScale.canDecrease
                   ? () {
@@ -1680,7 +1683,7 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
             color: scheme.outlineVariant.withValues(alpha: 0.5),
           ),
           Tooltip(
-            message: 'Increase bookmark text size',
+            message: tr('Increase bookmark text size'),
             child: InkWell(
               onTap: widget.fontScale.canIncrease
                   ? () {
@@ -1745,7 +1748,7 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
     final title = Expanded(
       child: widget.floating
           ? Tooltip(
-              message: 'Drag to move bookmarks panel',
+              message: tr('Drag to move bookmarks panel'),
               child: MouseRegion(
                 cursor: SystemMouseCursors.grab,
                 child: GestureDetector(
@@ -1925,11 +1928,11 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
           style: const TextStyle(fontSize: 12.5),
           decoration: InputDecoration(
             isDense: true,
-            hintText: 'Filter bookmarks…',
+            hintText: tr('Filter bookmarks…'),
             prefixIcon: const Icon(Icons.search, size: 16),
             suffixIcon: _filterQuery.isNotEmpty
                 ? IconButton(
-                    tooltip: 'Clear filter',
+                    tooltip: tr('Clear filter'),
                     icon: const Icon(Icons.close, size: 15),
                     onPressed: () {
                       setState(() {
@@ -2072,7 +2075,7 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
               Icon(Icons.bookmark, size: 15, color: scheme.primary),
               const SizedBox(width: 8),
               Flexible(
-                child: Text(
+                child: Text.own(
                   data.ids.length > 1
                       ? '${data.primaryTitle} (+${data.ids.length - 1})'
                       : data.primaryTitle,
@@ -2175,7 +2178,7 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
     TextStyle style,
   ) {
     if (_renamingId == row.node.id) return _renameField(row, style);
-    final title = Text(
+    final title = Text.own(
       row.node.title,
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
@@ -2187,7 +2190,7 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         title,
-        Text(
+        Text.own(
           trail,
           maxLines: 2,
           overflow: TextOverflow.ellipsis,
@@ -2277,9 +2280,11 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
                 Semantics(
                   button: true,
                   selected: current || isSelected,
-                  label: hasChildren
-                      ? '${node.title}, ${node.children.length} nested bookmarks'
-                      : node.title,
+                  label: tr(
+                    hasChildren
+                        ? '${node.title}, ${node.children.length} nested bookmarks'
+                        : node.title,
+                  ),
                   child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
                     onSecondaryTapDown: (details) => _showContextMenuAt(
@@ -2343,9 +2348,11 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
                                 width: 26,
                                 child: hasChildren && row.trail == null
                                     ? IconButton(
-                                        tooltip: row.expanded
-                                            ? 'Collapse section'
-                                            : 'Expand section',
+                                        tooltip: tr(
+                                          row.expanded
+                                              ? 'Collapse section'
+                                              : 'Expand section',
+                                        ),
                                         onPressed: () => _toggleBranch(
                                           node.id,
                                           row.expanded,
@@ -2525,7 +2532,7 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
                                 ),
                               ),
                               PopupMenuButton<String>(
-                                tooltip: 'Bookmark actions',
+                                tooltip: tr('Bookmark actions'),
                                 enabled: !widget.busy,
                                 padding: EdgeInsets.zero,
                                 iconSize: 18,

@@ -6,7 +6,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -93,6 +93,7 @@ import 'workspace/document_session.dart';
 import 'workspace/tab_bar.dart';
 import 'workspace/work_journal.dart';
 import 'workspace/workspace_layout.dart';
+import 'ui/language.dart';
 
 part 'reader/reader_tools.dart';
 part 'reader/screen/books.dart';
@@ -237,6 +238,7 @@ class _ReadoraAppState extends State<ReadoraApp> {
       ),
       builder: (context, child) => UpdateGate(
         active: _isFirstWindow,
+        bengali: Language.isBangla,
         beforeRestart: database.close,
         child: AppLockGate(
           lock: lock,

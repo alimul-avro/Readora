@@ -8,7 +8,7 @@ The list is in `lib/reader/reader_shortcuts.dart`.
 
 | Action | Keys |
 |---|---|
-| Open a PDF | `Ctrl+O` |
+| Open a PDF or a book | `Ctrl+O` |
 | Save | `Ctrl+S` |
 | Save a copy | `Ctrl+Shift+S` |
 | Print | `Ctrl+P` |
@@ -17,6 +17,9 @@ The list is in `lib/reader/reader_shortcuts.dart`.
 | Previous tab | `Ctrl+Shift+Tab` |
 | Mini Explorer | `Ctrl+E` |
 | Settings | `Ctrl+,` |
+| All tools | `Ctrl+K` |
+| Back up or restore settings and places | None |
+| Report a problem | None |
 | Keyboard shortcuts | `F1` |
 | Search inside all PDFs | `Ctrl+Shift+F` |
 | Lock Readora | `Ctrl+L` |
@@ -24,6 +27,7 @@ The list is in `lib/reader/reader_shortcuts.dart`.
 | Merge PDFs | None |
 | Split the PDF | None |
 | Make the PDF smaller | None |
+| Tidy the PDF | None |
 
 ## Pages
 
@@ -49,6 +53,7 @@ The list is in `lib/reader/reader_shortcuts.dart`.
 
 | Action | Keys |
 |---|---|
+| Toolbar buttons | None |
 | Zoom in | `Ctrl++`, `Ctrl++`, `Ctrl+Numpad Add`, `Ctrl+Shift++`, `Ctrl+Shift++` |
 | Zoom out | `Ctrl+-`, `Ctrl+Numpad Subtract` |
 | Reset zoom | `Ctrl+0`, `Ctrl+Numpad 0` |
@@ -77,9 +82,12 @@ The list is in `lib/reader/reader_shortcuts.dart`.
 | Paste bookmarks | `Ctrl+V` |
 | Make bookmarks from headings | None |
 | Make bookmarks from the contents page | None |
+| Check the bookmarks | None |
 | Import bookmarks | None |
 | Export bookmarks | None |
 | Highlight color | None |
+| Put the drawings into the PDF | None |
+| Eraser | None |
 | Export highlights and notes | None |
 | Fill in the form | None |
 | Pen | `Ctrl+Shift+P` |

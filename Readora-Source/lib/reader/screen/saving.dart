@@ -313,9 +313,9 @@ extension _ScreenSaving on _ReaderScreenState {
         content: TextField(
           controller: nameCtrl,
           autofocus: true,
-          decoration: const InputDecoration(
-            labelText: 'New PDF file name',
-            hintText: 'document_saved.pdf',
+          decoration: InputDecoration(
+            labelText: tr('New PDF file name'),
+            hintText: tr('document_saved.pdf'),
           ),
           onSubmitted: (v) => Navigator.pop(dialogContext, v.trim()),
         ),
@@ -845,7 +845,7 @@ extension _ScreenSaving on _ReaderScreenState {
             obscureText: true,
             enableSuggestions: false,
             autocorrect: false,
-            decoration: InputDecoration(labelText: label, errorText: error),
+            decoration: InputDecoration(labelText: tr(label), errorText: error),
             onSubmitted: (_) => submit(),
           );
 

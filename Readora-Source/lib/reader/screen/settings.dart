@@ -714,9 +714,9 @@ extension _ScreenSettings on _ReaderScreenState {
                           color: scheme.primary,
                         ),
                       ),
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 6),
-                        child: UpdateSettings(),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 6),
+                        child: UpdateSettings(bengali: Language.isBangla),
                       ),
                       ListTile(
                         dense: true,

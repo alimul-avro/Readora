@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../ui/language.dart';
+
 enum ShortcutGroup {
   files('Files'),
   pages('Pages'),
@@ -544,7 +546,7 @@ abstract final class ReaderShortcuts {
   }) {
     if (!showShortcut) return label;
     final hint = hintFor(action);
-    return hint.isEmpty ? label : '$label ($hint)';
+    return hint.isEmpty ? tr(label) : '${tr(label)} ($hint)';
   }
 
   /// Returns true when the currently focused widget is an [EditableText],

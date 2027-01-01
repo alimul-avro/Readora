@@ -12,6 +12,12 @@
 - **Set a password** encrypts the whole PDF with AES-256 (PDF 2.0, revision 6). Passwords are kept in memory until Readora closes and are never stored or logged. Changes saved later are encrypted too. Copies made before stay unprotected, and on Android the app's own cached copy is replaced by the protected one.
 - Android uses scoped Storage Access Framework (SAF) URI grants rather than broad external storage permissions.
 
+## Books and updates
+
+- Books are read without running anything in them: scripts and styles are skipped, and nothing is loaded from the internet. A web file shows only pictures from its own folder. Links open only after a question, unless that is turned off.
+- Each file of an update is checked against the signed list, whether it is downloaded or taken from the installed version.
+- A problem report leaves out the names of files and folders and is sent only by the person.
+
 ## App lock and passwords
 
 - The app lock stores only a salted PBKDF2 hash of the PIN. It keeps others out of the app. It does not encrypt PDFs, which other programs can still open.

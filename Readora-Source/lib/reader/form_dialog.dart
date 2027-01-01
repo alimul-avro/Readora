@@ -1,7 +1,8 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../bookmarks/pdf_form.dart';
 import '../ui/liquid_glass.dart';
+import '../ui/language.dart';
 
 /// Shows the fields of a form as a list, which also works on small screens. [first] is the field
 /// that was tapped. Returns what was changed.
@@ -127,7 +128,7 @@ class _FormDialogState extends State<_FormDialog> {
           maxLength: field.maxLength,
           minLines: field.multiline ? 2 : 1,
           maxLines: field.multiline ? 6 : 1,
-          decoration: InputDecoration(labelText: label),
+          decoration: InputDecoration(labelText: tr(label)),
           onChanged: (text) => _set(field, text, before),
         );
     }

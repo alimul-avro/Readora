@@ -467,7 +467,7 @@ extension _ScreenBookmarks on _ReaderScreenState {
         content: TextField(
           controller: field,
           autofocus: true,
-          decoration: const InputDecoration(labelText: 'Title'),
+          decoration: InputDecoration(labelText: tr('Title')),
           onSubmitted: (value) => Navigator.pop(context, value),
         ),
         actions: [

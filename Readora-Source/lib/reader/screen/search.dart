@@ -122,17 +122,17 @@ extension _ScreenSearch on _ReaderScreenState {
                   textInputAction: TextInputAction.search,
                   onSubmitted: startSearch,
                   onEditingComplete: () {},
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     border: InputBorder.none,
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
                     isDense: true,
-                    hintText: 'Search this document',
+                    hintText: tr('Search this document'),
                   ),
                 ),
               ),
               PopupMenuButton<int>(
-                tooltip: 'Search options',
+                tooltip: tr('Search options'),
                 icon: Icon(
                   Icons.tune,
                   size: 18,
@@ -240,7 +240,7 @@ extension _ScreenSearch on _ReaderScreenState {
                 children: [
                   for (final query in recent)
                     ActionChip(
-                      label: Text(query, overflow: TextOverflow.ellipsis),
+                      label: Text.own(query, overflow: TextOverflow.ellipsis),
                       onPressed: () {
                         searchInput.text = query;
                         startSearch(query);

@@ -1,10 +1,11 @@
 import 'dart:async';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:pdfrx/pdfrx.dart';
 
 import '../reader/page_reading.dart';
 import '../ui/liquid_glass.dart';
+import '../ui/language.dart';
 
 /// A PDF of the library to look in. [open] gives its path, and [close] is called afterwards.
 typedef SearchSource = ({
@@ -155,10 +156,10 @@ class _LibrarySearchState extends State<_LibrarySearch> {
                 textInputAction: TextInputAction.search,
                 onSubmitted: (_) => _search(),
                 decoration: InputDecoration(
-                  hintText: 'Text to look for',
+                  hintText: tr('Text to look for'),
                   suffixIcon: IconButton(
                     icon: Icon(_searching ? Icons.stop : Icons.search),
-                    tooltip: _searching ? 'Stop' : 'Search',
+                    tooltip: tr(_searching ? 'Stop' : 'Search'),
                     onPressed: _searching ? _stop : _search,
                   ),
                 ),

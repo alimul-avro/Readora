@@ -3,7 +3,7 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'dart:async';
 import 'dart:io';
 
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../markup/markup_controller.dart';
 import '../markup/markup_models.dart';
@@ -11,6 +11,7 @@ import '../ui/liquid_glass.dart';
 import '../workspace/workspace_layout.dart';
 import 'reader_shortcuts.dart';
 import 'view_mode.dart';
+import '../ui/language.dart';
 
 /// One more entry of the "More" menu.
 class ReaderMenuAction {
@@ -232,7 +233,7 @@ class UnifiedReadingToolbar extends StatelessWidget {
     final iconSize = wide ? 18.5 : 18.0;
 
     final dragHandle = Tooltip(
-      message: 'Drag toolbar to move or dock to any edge',
+      message: tr('Drag toolbar to move or dock to any edge'),
       child: MouseRegion(
         cursor: SystemMouseCursors.grab,
         child: GestureDetector(
@@ -534,7 +535,7 @@ class UnifiedReadingToolbar extends StatelessWidget {
 
   Widget _saveMenu(BuildContext context) => PopupMenuButton<String>(
     enabled: !busy,
-    tooltip: 'Save changes to PDF',
+    tooltip: tr('Save changes to PDF'),
     icon: Icon(
       Icons.save_outlined,
       size: 19,
@@ -572,7 +573,7 @@ class UnifiedReadingToolbar extends StatelessWidget {
   );
 
   Widget _moreMenu(BuildContext context) => PopupMenuButton<String>(
-    tooltip: 'More reading & toolbar settings',
+    tooltip: tr('More reading & toolbar settings'),
     icon: const Icon(Icons.more_horiz, size: 20),
     onOpened: onMenuOpened,
     onCanceled: onMenuClosed,
@@ -867,7 +868,7 @@ class MarkupToolBar extends StatelessWidget {
                   onTap: () => controller.setColor(preset.argb),
                 ),
               PopupMenuButton<int>(
-                tooltip: 'More colors',
+                tooltip: tr('More colors'),
                 padding: EdgeInsets.zero,
                 onSelected: controller.setColor,
                 itemBuilder: (context) => [
@@ -901,7 +902,7 @@ class MarkupToolBar extends StatelessWidget {
               ),
               const GlassSeparator(),
               PopupMenuButton<double>(
-                tooltip: 'Stroke thickness',
+                tooltip: tr('Stroke thickness'),
                 padding: EdgeInsets.zero,
                 onSelected: controller.setStrokeWidth,
                 itemBuilder: (context) => [
@@ -1122,7 +1123,7 @@ class TopToolbarRevealTarget extends StatelessWidget {
         : 'Show reading toolbar';
     return Semantics(
       button: true,
-      label: 'Show reading toolbar',
+      label: tr('Show reading toolbar'),
       child: Tooltip(
         message: tip,
         child: GestureDetector(

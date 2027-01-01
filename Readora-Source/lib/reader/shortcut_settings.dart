@@ -1,8 +1,9 @@
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../ui/liquid_glass.dart';
 import 'reader_shortcuts.dart';
+import '../ui/language.dart';
 
 /// Lists all shortcuts. A tap on one changes it. [onChanged] is called after each change.
 Future<void> showShortcutSettings(

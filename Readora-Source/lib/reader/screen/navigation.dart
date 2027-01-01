@@ -318,7 +318,7 @@ extension _ScreenNavigation on _ReaderScreenState {
           controller: field,
           autofocus: true,
           keyboardType: TextInputType.number,
-          decoration: InputDecoration(labelText: 'Page (1-$count)'),
+          decoration: InputDecoration(labelText: tr('Page (1-$count)')),
           onSubmitted: (_) => submit(dialogContext),
         ),
         actions: [

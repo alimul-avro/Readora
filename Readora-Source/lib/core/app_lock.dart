@@ -6,10 +6,11 @@ import 'dart:math' as math;
 
 import 'package:cryptography/dart.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../bookmarks/android_documents.dart';
 import '../ui/brand_logo.dart';
+import '../ui/language.dart';
 
 /// Keeps others out of Readora with a PIN. The PIN itself is never stored.
 class AppLock extends ChangeNotifier {
@@ -315,7 +316,7 @@ class _LockFormState extends State<_LockForm> {
               textAlign: TextAlign.center,
               inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               decoration: InputDecoration(
-                hintText: 'PIN',
+                hintText: tr('PIN'),
                 errorText: _checking ? null : _error,
               ),
               onSubmitted: (_) => _submit(),

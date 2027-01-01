@@ -1,7 +1,8 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:pdfrx/pdfrx.dart';
 
 import 'page_reading.dart';
+import '../ui/language.dart';
 
 /// Shows only the text of a PDF, in lines that fit the screen. Returns the page that was read
 /// last.
@@ -111,7 +112,7 @@ class _TextViewState extends State<TextView> {
       },
       child: Scaffold(
         appBar: AppBar(
-          title: Text(
+          title: Text.own(
             widget.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -119,19 +120,19 @@ class _TextViewState extends State<TextView> {
           ),
           leading: IconButton(
             icon: const Icon(Icons.arrow_back),
-            tooltip: 'Back to the pages',
+            tooltip: tr('Back to the pages'),
             onPressed: () => Navigator.pop(context, _topPage()),
           ),
           actions: [
             Center(child: Text('$_page / $count')),
             IconButton(
               icon: const Icon(Icons.text_decrease),
-              tooltip: 'Smaller text',
+              tooltip: tr('Smaller text'),
               onPressed: () => _setSize(_size - 1),
             ),
             IconButton(
               icon: const Icon(Icons.text_increase),
-              tooltip: 'Larger text',
+              tooltip: tr('Larger text'),
               onPressed: () => _setSize(_size + 1),
             ),
           ],
@@ -231,7 +232,7 @@ class _TextPageState extends State<_TextPage> {
                 for (final paragraph in text)
                   Padding(
                     padding: EdgeInsets.only(bottom: widget.size * .7),
-                    child: Text(
+                    child: Text.own(
                       paragraph.text,
                       style: TextStyle(
                         fontSize: widget.size * (paragraph.heading ? 1.2 : 1),

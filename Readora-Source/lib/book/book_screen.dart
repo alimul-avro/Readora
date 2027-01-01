@@ -6,7 +6,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../core/fold_text.dart';
 import '../core/preferences.dart';
@@ -19,6 +19,7 @@ import '../reader/reader_shortcuts.dart';
 import '../ui/liquid_glass.dart';
 import 'book.dart';
 import 'book_notes.dart';
+import '../ui/language.dart';
 
 /// A picture of a book for an [Image].
 class BookImage extends ImageProvider<BookImage> {
@@ -366,7 +367,7 @@ class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
     _say(
       'Highlight removed.',
       action: SnackBarAction(
-        label: 'Undo',
+        label: tr('Undo'),
         onPressed: () {
           if (!mounted) return;
           setState(() {
@@ -402,7 +403,11 @@ class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(_textOf(mark.id), maxLines: 8, overflow: TextOverflow.fade),
+              Text.own(
+                _textOf(mark.id),
+                maxLines: 8,
+                overflow: TextOverflow.fade,
+              ),
               if (first.note.isNotEmpty) ...[
                 const Divider(),
                 SelectableText(first.note),
@@ -711,7 +716,7 @@ class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
               : AppBar(
                   leading: const BackButton(),
                   titleSpacing: 0,
-                  title: Text(
+                  title: Text.own(
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -720,7 +725,7 @@ class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
                   actions: [
                     IconButton(
                       icon: const Icon(Icons.toc),
-                      tooltip: 'Contents, bookmarks and highlights',
+                      tooltip: tr('Contents, bookmarks and highlights'),
                       onPressed: () => _scaffold.currentState?.openDrawer(),
                     ),
                     IconButton(
@@ -729,17 +734,19 @@ class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
                             ? Icons.bookmark
                             : Icons.bookmark_add_outlined,
                       ),
-                      tooltip: bookmarked ? 'Remove bookmark' : 'Add bookmark',
+                      tooltip: tr(
+                        bookmarked ? 'Remove bookmark' : 'Add bookmark',
+                      ),
                       onPressed: _toggleBookmark,
                     ),
                     if (!book.comic)
                       IconButton(
                         icon: const Icon(Icons.search),
-                        tooltip: 'Search',
+                        tooltip: tr('Search'),
                         onPressed: _openSearch,
                       ),
                     PopupMenuButton<VoidCallback>(
-                      tooltip: 'More',
+                      tooltip: tr('More'),
                       onSelected: (action) => action(),
                       itemBuilder: (context) => [
                         for (final (label, action) in [
@@ -786,7 +793,7 @@ class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
                               ('Note', true),
                             ])
                               ContextMenuButtonItem(
-                                label: label,
+                                label: tr(label),
                                 onPressed: () {
                                   region.hideToolbar();
                                   unawaited(_highlight(withNote: note));
@@ -853,15 +860,15 @@ class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
   AppBar _searchBar() => AppBar(
     leading: IconButton(
       icon: const Icon(Icons.arrow_back),
-      tooltip: 'Close search',
+      tooltip: tr('Close search'),
       onPressed: _closeSearch,
     ),
     titleSpacing: 0,
     title: TextField(
       controller: _query,
       autofocus: true,
-      decoration: const InputDecoration(
-        hintText: 'Search in this book',
+      decoration: InputDecoration(
+        hintText: tr('Search in this book'),
         border: InputBorder.none,
         enabledBorder: InputBorder.none,
         focusedBorder: InputBorder.none,
@@ -879,12 +886,12 @@ class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
       ),
       IconButton(
         icon: const Icon(Icons.keyboard_arrow_up),
-        tooltip: 'Previous result',
+        tooltip: tr('Previous result'),
         onPressed: _found.isEmpty ? null : () => _showFound(_foundAt - 1),
       ),
       IconButton(
         icon: const Icon(Icons.keyboard_arrow_down),
-        tooltip: 'Next result',
+        tooltip: tr('Next result'),
         onPressed: _found.isEmpty ? null : () => _showFound(_foundAt + 1),
       ),
     ],
@@ -934,7 +941,7 @@ class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
                         value: value.clamp(least, most),
                         min: least,
                         max: most,
-                        label: label,
+                        label: tr(label),
                         onChanged: set,
                       ),
                     ),
@@ -1218,7 +1225,7 @@ class _ParagraphState extends State<_Paragraph> {
     );
     return Semantics(
       image: true,
-      label: 'Picture',
+      label: tr('Picture'),
       child: GestureDetector(
         onTap: () => unawaited(_enlarge(context, picture)),
         child: Center(
@@ -1331,7 +1338,7 @@ class _ProgressState extends State<_Progress> {
           child: Row(
             children: [
               Flexible(
-                child: Text(
+                child: Text.own(
                   widget.chapter,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1407,11 +1414,11 @@ class _PlacesState extends State<_Places> {
           initialIndex: contents.isEmpty && notes.places.isNotEmpty ? 1 : 0,
           child: Column(
             children: [
-              const TabBar(
+              TabBar(
                 tabs: [
-                  Tab(text: 'Contents'),
-                  Tab(text: 'Bookmarks'),
-                  Tab(text: 'Highlights'),
+                  Tab(text: tr('Contents')),
+                  Tab(text: tr('Bookmarks')),
+                  Tab(text: tr('Highlights')),
                 ],
               ),
               Expanded(
@@ -1437,7 +1444,7 @@ class _PlacesState extends State<_Places> {
                                   left: 16.0 + 14 * entry.level,
                                   right: 12,
                                 ),
-                                title: Text(
+                                title: Text.own(
                                   entry.title,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
@@ -1457,14 +1464,14 @@ class _PlacesState extends State<_Places> {
                               );
                               return ListTile(
                                 dense: true,
-                                title: Text(
+                                title: Text.own(
                                   place.title,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 subtitle: chapter.isEmpty
                                     ? null
-                                    : Text(chapter, maxLines: 1),
+                                    : Text.own(chapter, maxLines: 1),
                                 trailing: Row(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
@@ -1473,7 +1480,7 @@ class _PlacesState extends State<_Places> {
                                         Icons.edit_outlined,
                                         size: 18,
                                       ),
-                                      tooltip: 'Rename',
+                                      tooltip: tr('Rename'),
                                       onPressed: () async {
                                         await screen._renameBookmark(place);
                                         if (mounted) setState(() {});
@@ -1484,7 +1491,7 @@ class _PlacesState extends State<_Places> {
                                         Icons.delete_outline,
                                         size: 18,
                                       ),
-                                      tooltip: 'Remove',
+                                      tooltip: tr('Remove'),
                                       onPressed: () {
                                         setState(
                                           () => notes.places.remove(place),
@@ -1519,14 +1526,14 @@ class _PlacesState extends State<_Places> {
                                   size: 18,
                                   color: Color(0xFF000000 | first.color),
                                 ),
-                                title: Text(
+                                title: Text.own(
                                   screen._textOf(first.id),
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
                                 ),
                                 subtitle: first.note.isEmpty
                                     ? null
-                                    : Text(first.note, maxLines: 2),
+                                    : Text.own(first.note, maxLines: 2),
                                 onTap: () => _go(first.block),
                               );
                             },

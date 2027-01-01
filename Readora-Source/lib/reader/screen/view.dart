@@ -32,7 +32,7 @@ extension _ScreenView on _ReaderScreenState {
     }
     return Semantics(
       container: true,
-      label: 'Page $page of $count',
+      label: tr('Page $page of $count'),
       value: _spokenPage,
       child: FilterLayer(
         filter: _readingFilters.buildColorFilter(),
