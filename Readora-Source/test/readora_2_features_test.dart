@@ -6,10 +6,10 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdf_document/pdf_document.dart';
-import 'package:readora/bookmarks/bookmark_destinations.dart';
 import 'package:readora/bookmarks/bookmark_move_engine.dart';
+import 'package:readora/bookmarks/outline_change.dart';
+import 'package:readora/bookmarks/pdf_append.dart';
 import 'package:readora/bookmarks/safe_copy.dart';
-import 'package:readora/bookmarks/safe_save.dart';
 import 'package:readora/explorer/explorer_service.dart';
 import 'package:readora/notifications/notification_capsule.dart';
 import 'package:readora/notifications/notification_center.dart';
@@ -93,44 +93,31 @@ void main() {
   });
 
   group('Stage 2 — Existing-file safe save round-trip', () {
-    test('replaces writable PDF in place with moved & retargeted bookmarks and preserves backup', () async {
+    test('saves moved and retargeted bookmarks into the same file', () async {
       final tempDir = await Directory.systemTemp.createTemp(
         'readora_save_test_',
       );
       addTearDown(() => tempDir.delete(recursive: true));
-
       final pdfFile = File('${tempDir.path}${Platform.pathSeparator}book.pdf');
-      final initialBytes = _sampleMultiPagePdf();
-      await pdfFile.writeAsBytes(initialBytes, flush: true);
+      await pdfFile.writeAsBytes(_sampleMultiPagePdf(), flush: true);
 
-      const saver = SafePdfSave();
-      final originalDigest = await saver.digestFile(pdfFile.path);
-
-      // Reorder Chapter 2 before Chapter 1 AND change Chapter 2 destination to page 3 (idx 2)
-      final candidate = await persistOutlineChangesInIsolate(
-        BatchOutlinePersistRequest(
-          bytes: initialBytes,
-          moves: const [
+      // Chapter 2 goes before Chapter 1, and opens page 3.
+      await appendToPdf(pdfFile.path, await fingerprint(pdfFile.path), [
+        const OutlineChange(
+          [
             OutlineMoveStep(
               sourcePath: [1],
               targetParentPath: null,
               targetIndex: 0,
             ),
           ],
-          destinationEdits: const [
+          [
             (path: [0], pageIndex: 2),
           ],
         ),
-      );
+      ]);
 
-      final result = await saver.replace(
-        path: pdfFile.path,
-        expectedSourceDigest: originalDigest,
-        candidate: candidate,
-        backupDirectory: '${tempDir.path}${Platform.pathSeparator}Backups',
-      );
-
-      expect(await File(result.backupPath).exists(), isTrue);
+      expect(tempDir.listSync(), hasLength(1), reason: 'no copy is kept');
       final reopened = PdfDocument.open(await pdfFile.readAsBytes());
       expect(reopened.pageCount, 3);
       final items = PdfOutline.of(reopened).items;
@@ -277,17 +264,17 @@ void main() {
       final bytes = _sampleMultiPagePdf();
       await source.writeAsBytes(bytes, flush: true);
       const copier = SafePdfCopy();
-      final sourceDigest = await copier.digestFile(source.path);
+      final before = await fingerprint(source.path);
 
       final savedAs = await copier.write(
         sourcePath: source.path,
-        expectedSourceDigest: sourceDigest,
+        expectedFingerprint: before,
         directory: tempDir.path,
-        candidate: bytes,
+        changes: const [],
         customFileName: 'My Custom Export.pdf',
       );
       expect(savedAs.path.endsWith('My Custom Export.pdf'), isTrue);
-      expect(await copier.digestFile(source.path), sourceDigest);
+      expect(await fingerprint(source.path), before);
     });
   });
 
@@ -464,7 +451,7 @@ void main() {
                     documentName: 'Sample.pdf',
                     page: 25,
                     pageCount: 100,
-                    zoomPercent: 100,
+                    zoomPercent: ValueNotifier<int>(100),
                     canGoBack: canGoBack,
                     canGoForward: canGoForward,
                     hasStagedBookmarkEdits: false,

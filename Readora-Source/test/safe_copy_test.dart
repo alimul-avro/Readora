@@ -1,9 +1,10 @@
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf_document/pdf_document.dart';
-import 'package:readora/bookmarks/outline_writer.dart';
+import 'package:readora/bookmarks/bookmark_move_engine.dart';
+import 'package:readora/bookmarks/outline_change.dart';
+import 'package:readora/bookmarks/pdf_append.dart';
 import 'package:readora/bookmarks/safe_copy.dart';
 
 import 'outline_writer_test.dart' show makePdf;
@@ -22,15 +23,17 @@ void main() {
     final initial = makePdf();
     await source.writeAsBytes(initial);
     const copies = SafePdfCopy();
-    final digest = await copies.digestFile(source.path);
-    const writer = OutlineWriter();
-    var candidate = writer.addRootBookmark(initial, 'Chapter', 0);
-    candidate = writer.addBookmark(candidate, 'Section', 0, parentPath: [0]);
+    final digest = await fingerprint(source.path);
     final saved = await copies.write(
       sourcePath: source.path,
-      expectedSourceDigest: digest,
+      expectedFingerprint: digest,
       directory: dir.path,
-      candidate: candidate,
+      changes: const [
+        OutlineChange([
+          OutlineAddStep([], 'Chapter', 0),
+          OutlineAddStep([0], 'Section', 0),
+        ]),
+      ],
     );
     final outline = PdfOutline.of(PdfDocument.open(await saved.readAsBytes()));
     expect(outline.items.single.title, 'Chapter');
@@ -42,19 +45,16 @@ void main() {
     final source = File('${dir.path}${Platform.pathSeparator}source.pdf');
     await source.writeAsBytes(makePdf());
     const copies = SafePdfCopy();
-    final digest = await copies.digestFile(source.path);
-    final candidate = const OutlineWriter().addRootBookmark(
-      makePdf(),
-      'Chapter',
-      0,
-    );
+    final digest = await fingerprint(source.path);
     await source.writeAsString('changed');
     await expectLater(
       copies.write(
         sourcePath: source.path,
-        expectedSourceDigest: digest,
+        expectedFingerprint: digest,
         directory: dir.path,
-        candidate: candidate,
+        changes: const [
+          OutlineChange([OutlineAddStep([], 'Chapter', 0)]),
+        ],
       ),
       throwsStateError,
     );
@@ -62,18 +62,20 @@ void main() {
     expect((await dir.list().toList()).length, 1);
   });
 
-  test('rejects a non-PDF candidate without leaving a copy', () async {
+  test('a change that fails leaves no copy', () async {
     final source = File('${dir.path}${Platform.pathSeparator}source.pdf');
     final original = makePdf();
     await source.writeAsBytes(original);
     const copies = SafePdfCopy();
-    final digest = await copies.digestFile(source.path);
+    final digest = await fingerprint(source.path);
     await expectLater(
       copies.write(
         sourcePath: source.path,
-        expectedSourceDigest: digest,
+        expectedFingerprint: digest,
         directory: dir.path,
-        candidate: Uint8List.fromList('not a pdf'.codeUnits),
+        changes: const [
+          OutlineChange([OutlineAddStep([], 'Chapter', 7)]),
+        ],
       ),
       throwsA(anything),
     );
@@ -89,14 +91,10 @@ void main() {
     await expectLater(
       copies.write(
         sourcePath: source.path,
-        expectedSourceDigest: await copies.digestFile(source.path),
+        expectedFingerprint: await fingerprint(source.path),
         directory:
             '${dir.path}${Platform.pathSeparator}missing${Platform.pathSeparator}nested',
-        candidate: const OutlineWriter().addRootBookmark(
-          original,
-          'Chapter',
-          0,
-        ),
+        changes: const [],
       ),
       throwsA(isA<FileSystemException>()),
     );

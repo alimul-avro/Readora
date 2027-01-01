@@ -3,8 +3,9 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf_document/pdf_document.dart';
-import 'package:readora/bookmarks/outline_snapshot.dart';
-import 'package:readora/bookmarks/outline_writer.dart';
+import 'package:readora/bookmarks/outline_change.dart';
+
+import 'outline_helper.dart';
 
 import 'outline_writer_test.dart' show makePdf;
 
@@ -38,27 +39,32 @@ Uint8List twoPagePdf() {
 void main() {
   test('detects equal and differing saved outlines', () {
     const writer = OutlineWriter();
+    OutlineSnapshot outlineOf(Uint8List bytes) =>
+        outlineSnapshot(PdfDocument.open(bytes));
+    bool same(Uint8List a, Uint8List b) =>
+        sameOutlineSnapshot(outlineOf(a), outlineOf(b));
     expect(PdfDocument.open(twoPagePdf()).pageCount, 2);
     var candidate = writer.addRootBookmark(twoPagePdf(), 'Chapter', 0);
     candidate = writer.addBookmark(candidate, 'Section', 0, parentPath: [0]);
-    final parsed = PdfOutline.of(PdfDocument.open(candidate)).items;
-    final reopened = PdfOutline.of(PdfDocument.open(candidate)).items;
-    expect(sameOutlineSnapshot(parsed, reopened), isTrue);
-
-    final renamed = writer.rename(candidate, [0, 0], 'Renamed');
+    expect(same(candidate, candidate), isTrue);
     expect(
-      sameOutlineSnapshot(
-        parsed,
-        PdfOutline.of(PdfDocument.open(renamed)).items,
-      ),
+      same(candidate, writer.rename(candidate, [0, 0], 'Renamed')),
       isFalse,
     );
-
-    final moved = writer.changeDestination(candidate, [0], 1);
     expect(
-      sameOutlineSnapshot(parsed, PdfOutline.of(PdfDocument.open(moved)).items),
+      same(candidate, writer.changeDestination(candidate, [0], 1)),
       isFalse,
     );
+    final shape = [
+      [
+        'Chapter',
+        [
+          ['Section', <Object?>[]],
+        ],
+      ],
+    ];
+    expect(sameOutlineShape(outlineOf(candidate), shape), isTrue);
+    expect(sameOutlineShape(outlineOf(twoPagePdf()), shape), isFalse);
     expect(makePdf().length, greaterThan(0));
   });
 }

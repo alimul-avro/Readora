@@ -5,6 +5,7 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf_document/pdf_document.dart';
 import 'package:readora/bookmarks/bookmark_destinations.dart';
+import 'package:readora/bookmarks/outline_change.dart';
 import 'package:readora/storage/reader_database.dart';
 
 void main() {
@@ -78,15 +79,10 @@ void main() {
         final original = fixture.readAsBytesSync();
         final originalCopy = Uint8List.fromList(original);
 
-        final updated = await embedDestinationOverridesInIsolate(
-          BatchDestinationEmbedRequest(
-            bytes: original,
-            edits: const [
-              (path: [0], pageIndex: 1),
-              (path: [0, 0], pageIndex: 0),
-            ],
-          ),
-        );
+        final updated = applyOutlineSteps(original, const [], const [
+          (path: [0], pageIndex: 1),
+          (path: [0, 0], pageIndex: 0),
+        ]);
 
         expect(original, equals(originalCopy));
         final reopened = PdfDocument.open(updated);

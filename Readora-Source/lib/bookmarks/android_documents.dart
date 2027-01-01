@@ -45,8 +45,8 @@ class AndroidDocuments {
   const AndroidDocuments();
   static const _channel = MethodChannel('app.readora/saf');
 
-  /// Streams [uri] into the app cache and returns the staged file plus its
-  /// SHA-256 and write capability. Nothing here allocates a whole-document byte array.
+  /// Streams [uri] into the app cache, unless the copy from last time is still right, and returns
+  /// that file, a fingerprint of the document and whether it can be written. Nothing here allocates a whole-document byte array.
   Future<AndroidStagedDocument> materialize(Uri uri) async {
     final result = await _channel.invokeMapMethod<String, dynamic>(
       'materialize',
@@ -110,13 +110,15 @@ class AndroidDocuments {
     }
   }
 
-  /// Writes verified staged PDF file at [path] directly back into the source
-  /// SAF document [source] when the provider permits in-place writing.
+  /// Saves into the document [source] itself. The file at [path] is the document with something
+  /// added after the first [from] bytes, and only that part is written. A provider that can't add
+  /// to a file gets all of it.
   Future<({Uri uri, String name, bool persisted, String? digest})> saveInPlace({
     required Uri source,
     required String sourceDigest,
     required String name,
     required String path,
+    required int from,
   }) async {
     final result = await _channel.invokeMapMethod<String, dynamic>(
       'saveInPlace',
@@ -125,6 +127,7 @@ class AndroidDocuments {
         'sourceDigest': sourceDigest,
         'name': name,
         'path': path,
+        'from': from,
       },
     );
     return _saved(result);

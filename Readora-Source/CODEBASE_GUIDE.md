@@ -56,9 +56,9 @@ Readora-Source/
 | **OS PDF activation (Windows & Android)** | `windows/runner/main.cpp`, `windows/runner/flutter_window.cpp`, `android/app/src/main/AndroidManifest.xml`, `android/app/src/main/kotlin/app/readora/readora/MainActivity.kt` | `lib/platform/document_activation.dart`, `Scripts/Register-Readora-PDF.ps1`, `Scripts/Unregister-Readora-PDF.ps1` | `docs/WINDOWS_PDF_ASSOCIATION.md`, `docs/ANDROID_PDF_OPENING.md` |
 | **PDF rendering & performance** | `lib/main.dart` (`PdfViewer`), `lib/workspace/document_session.dart` | `lib/reader/view_mode.dart`, `lib/reader/reading_filters.dart` | `docs/PERFORMANCE.md` |
 | **Bookmarks UI & panel** | `lib/reader/bookmark_panel.dart` | `lib/reader/bookmark_tree_state.dart`, `lib/workspace/workspace_layout.dart` | `DEVELOPER_GUIDE.md` |
-| **Bookmark drag-and-drop** | `lib/bookmarks/bookmark_move_engine.dart`, `lib/reader/bookmark_panel.dart` | `lib/bookmarks/outline_writer.dart` | `CODEBASE_GUIDE.md` |
-| **Bookmark destination & persistence** | `lib/bookmarks/bookmark_destinations.dart`, `lib/bookmarks/outline_edit.dart`, `lib/bookmarks/outline_writer.dart` | `lib/bookmarks/outline_snapshot.dart`, `lib/storage/reader_database.dart` | `docs/SAVE_AND_RECOVERY.md` |
-| **PDF saving (in-place & Save As/Copy)** | `lib/bookmarks/safe_save.dart`, `lib/bookmarks/safe_copy.dart`, `lib/bookmarks/android_documents.dart` | `android/.../MainActivity.kt`, `lib/main.dart` | `docs/SAVE_AND_RECOVERY.md` |
+| **Bookmark drag-and-drop** | `lib/bookmarks/bookmark_move_engine.dart`, `lib/reader/bookmark_panel.dart` | `lib/bookmarks/outline_change.dart` | `CODEBASE_GUIDE.md` |
+| **Bookmark destination & persistence** | `lib/bookmarks/bookmark_destinations.dart`, `lib/bookmarks/outline_change.dart` | `lib/storage/reader_database.dart` | `docs/SAVE_AND_RECOVERY.md` |
+| **PDF saving (in-place & Save As/Copy)** | `lib/bookmarks/pdf_append.dart`, `lib/bookmarks/mapped_file.dart`, `lib/bookmarks/safe_copy.dart`, `lib/bookmarks/android_documents.dart` | `android/.../MainActivity.kt`, `lib/main.dart` | `docs/SAVE_AND_RECOVERY.md` |
 | **Multi-document Tab & Window Mode** | `lib/workspace/document_session.dart`, `lib/workspace/workspace_manager.dart` | `lib/workspace/tab_bar.dart`, `lib/platform/document_activation.dart` | `docs/WORKSPACE_AND_MULTIWINDOW.md` |
 | **Mini File Explorer** | `lib/explorer/mini_explorer.dart`, `lib/explorer/explorer_service.dart` | `lib/bookmarks/android_documents.dart`, `android/.../MainActivity.kt` | `docs/MINI_EXPLORER.md` |
 | **Brightness & PDF reading filters** | `lib/reader/reading_filters.dart` | `lib/reader/reading_toolbar.dart`, `lib/main.dart` | `docs/READING_MODES.md` |
@@ -81,7 +81,7 @@ Readora-Source/
 4. **Bookmark editing & saving**:
    - Destination updates (`Set to Current Page`) write immediately to SQLite `bookmark_overrides` (`<5 ms`, zero PDF reload).
    - Drag-and-drop moves transform `_bookmarkTree` via immutable `BookmarkMoveEngine` (`<1 ms`, zero PDF reload) and enqueue `OutlineMoveStep`s.
-   - Explicit **Save** / **Save As** / **Save Copy** materializes pending moves + destination edits once in a worker isolate (`persistOutlineChangesInIsolate`), verifies the reopened PDF, and performs either safe verified replacement (`SafePdfSave` on Windows with PDFium handle detach/reattach; SAF `saveInPlace` on Android when provider grants write permission) or verified copy creation.
+   - Explicit **Save** / **Save As** / **Save Copy** applies all pending bookmark changes once in a worker isolate (`OutlineChange`), adds the result to the end of the file (`appendToPdf`) and verifies it. See `docs/SAVE_AND_RECOVERY.md`.
 5. **Platform communication**:
    - Android SAF & intents: `MethodChannel('app.readora/saf')` and `MethodChannel('app.readora/activation')` in `MainActivity.kt`.
    - Windows activation: startup `List<String> args` + Win32 `WM_COPYDATA` single-instance channel (`MethodChannel('app.readora/activation')`) in `windows/runner/flutter_window.cpp`.

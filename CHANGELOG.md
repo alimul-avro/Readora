@@ -1,5 +1,19 @@
 # Changelog — Readora
 
+## Unreleased — Readora 1.3.0: Faster with Heavy PDFs
+
+### Changed
+- **Saving bookmarks** writes only the change, usually a few KB, to the end of the same PDF. Readora no longer rewrites the whole file and no longer keeps copies in a `Readora Backups` folder. Existing backup folders are left as they are.
+- A save is read back and checked. If anything is wrong, the PDF is put back exactly as it was.
+- Adding, renaming and deleting bookmarks shows at once, without loading the PDF again, and can be undone like moving them.
+- **Opening** a PDF no longer reads the whole file first. On Android, a PDF that was opened before and hasn't changed opens without being copied again; these copies use 512 MB at most.
+- Only the tab in front is loaded when Readora starts.
+- Zooming, turning pages and moving the toolbar no longer rebuild the PDF view.
+
+### Fixed
+- Pages set for bookmarks in an earlier session were lost when other bookmark changes were saved.
+- Temporary files of **Save As** and markup export stayed in the Android cache.
+
 ## 2027-01-01 — Readora 1.2.0: Internet Switch & Background Updates
 
 ### Added

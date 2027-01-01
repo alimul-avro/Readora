@@ -16,8 +16,8 @@ flowchart TD
   App --> Keys[lib/reader/reader_shortcuts.dart]
   App --> Panel[lib/reader/bookmark_panel.dart]
   App --> Markup[lib/markup/ Controller + Painter + Overlay + Exporter]
-  App --> Outline[lib/bookmarks/outline_edit.dart + outline_writer.dart]
-  App --> Save[lib/bookmarks/safe_save.dart + safe_copy.dart]
+  App --> Outline[lib/bookmarks/outline_change.dart]
+  App --> Save[lib/bookmarks/pdf_append.dart + safe_copy.dart]
   App --> SAF[lib/bookmarks/android_documents.dart -> MainActivity.kt]
   App --> DB[lib/storage/reader_database.dart SQLite v3]
   App --> Layout[lib/workspace/workspace_layout.dart]
@@ -26,7 +26,7 @@ flowchart TD
 ```
 
 ### Key Architectural Principles
-- **PDF-native outlines remain authoritative**: Embedded PDF outlines are edited via isolate-safe `OutlineEditRequest` → `OutlineWriter` (`pdf_document`) → staged bytes → verified save (`SafePdfSave` on Windows, `AndroidDocuments` SAF on Android). The original PDF is never modified automatically.
+- **PDF-native outlines remain authoritative**: Embedded PDF outlines are changed by `OutlineChange` steps that are applied in a worker isolate and added to the end of the PDF (`appendToPdf` on Windows, `AndroidDocuments` SAF on Android). The original PDF is never modified automatically.
 - **Lightweight separate markup storage**: Drawn shapes (rectangles, circles/ellipses, straight lines) are stored in SQLite (`annotations` table) in PDF page coordinate space and rendered via `PdfViewerParams.pagePaintCallbacks`. Users can optionally export a new PDF copy with embedded `/Square`, `/Circle`, and `/Line` annotations via `exportMarkupToPdfInIsolate`.
 - **Single-pass Liquid Glass chrome**: Floating surfaces (`GlassSurface`) apply blur only over their own footprint, never over PDF pages, and support a solid opaque fallback (`GlassMode.solid`).
 - **Isolate safety**: All PDF mutation work (`runOutlineEditInIsolate`, `inspectPdfBytesInIsolate`, `exportMarkupToPdfInIsolate`) runs through top-level functions accepting plain-data requests so no `State`, `Timer`, or `BuildContext` can ever cross the isolate boundary.
@@ -55,9 +55,8 @@ flowchart TD
 | Lightweight PDF page markup canvas painter | `Readora-Source/lib/markup/markup_painter.dart` |
 | Interactive drawing & selection page overlay | `Readora-Source/lib/markup/markup_overlay.dart` |
 | Isolate-safe PDF markup export (`/Square`, `/Circle`, `/Line`) | `Readora-Source/lib/markup/markup_exporter.dart` |
-| Isolate-safe PDF outline editing worker | `Readora-Source/lib/bookmarks/outline_edit.dart` |
-| PDF COS outline mutation & verification | `Readora-Source/lib/bookmarks/outline_writer.dart`, `outline_snapshot.dart` |
-| Windows safe in-place save & verified copy | `Readora-Source/lib/bookmarks/safe_save.dart`, `safe_copy.dart` |
+| PDF COS outline mutation & verification | `Readora-Source/lib/bookmarks/outline_change.dart` |
+| Windows safe in-place save & verified copy | `Readora-Source/lib/bookmarks/pdf_append.dart`, `safe_copy.dart` |
 | Android SAF channel & native Kotlin handler | `Readora-Source/lib/bookmarks/android_documents.dart`, `android/app/src/main/kotlin/app/readora/readora/MainActivity.kt` |
 | SQLite persistence & migrations (schema v4: `documents`, `annotations`, `bookmark_overrides`, `settings`, `panel_preferences`) | `Readora-Source/lib/storage/reader_database.dart` |
 | Reading navigation history (back/forward) | `Readora-Source/lib/navigation/reading_history.dart` |

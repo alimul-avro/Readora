@@ -6,12 +6,40 @@
 /// 1-to-1 through [OutlineWriter] into the PDF-native outline.
 library;
 
+/// One change of the PDF outline. Paths are zero-based and count after all earlier steps.
+sealed class OutlineStep {
+  const OutlineStep();
+}
+
+/// Adds a bookmark as the last child of [parentPath], or at the top level when it is empty.
+class OutlineAddStep extends OutlineStep {
+  const OutlineAddStep(this.parentPath, this.title, this.pageIndex);
+
+  final List<int> parentPath;
+  final String title;
+  final int pageIndex;
+}
+
+class OutlineRenameStep extends OutlineStep {
+  const OutlineRenameStep(this.path, this.title);
+
+  final List<int> path;
+  final String title;
+}
+
+/// Removes a bookmark with everything below it.
+class OutlineDeleteStep extends OutlineStep {
+  const OutlineDeleteStep(this.path);
+
+  final List<int> path;
+}
+
 /// One atomic PDF-native outline move step in zero-based outline paths.
 ///
 /// [sourcePath] and [targetParentPath] are resolved **before** removing the
 /// source node; [targetIndex] is the **post-removal** insertion index among
 /// the target parent's children, matching `PdfEditor.moveOutlineItem`.
-class OutlineMoveStep {
+class OutlineMoveStep extends OutlineStep {
   const OutlineMoveStep({
     required this.sourcePath,
     required this.targetParentPath,
@@ -194,6 +222,45 @@ abstract final class BookmarkMoveEngine {
   }
 
   /// Counts total nodes across all levels of [roots].
+  /// A new tree with [node] as the last child of [parentPath], or at the top level.
+  static List<BookmarkMoveNode<T>> add<T>(
+    List<BookmarkMoveNode<T>> roots,
+    List<int> parentPath,
+    BookmarkMoveNode<T> node,
+  ) => parentPath.isEmpty
+      ? List<BookmarkMoveNode<T>>.unmodifiable([...roots, node])
+      : _insertChildAt(
+          roots,
+          parentPath,
+          _nodeAt(roots, parentPath).children.length,
+          node,
+        );
+
+  /// A new tree without the bookmark at [path] and everything below it.
+  static List<BookmarkMoveNode<T>> remove<T>(
+    List<BookmarkMoveNode<T>> roots,
+    List<int> path,
+  ) {
+    _nodeAt(roots, path);
+    return _removeAt(roots, path);
+  }
+
+  /// A new tree where the bookmark at [path] is [change]d.
+  static List<BookmarkMoveNode<T>> update<T>(
+    List<BookmarkMoveNode<T>> roots,
+    List<int> path,
+    BookmarkMoveNode<T> Function(BookmarkMoveNode<T> node) change,
+  ) {
+    final next = List<BookmarkMoveNode<T>>.of(roots);
+    final node = _nodeAt(roots, path.sublist(0, 1));
+    next[path.first] = path.length == 1
+        ? change(node)
+        : node.copyWith(
+            children: update(node.children, path.sublist(1), change),
+          );
+    return List<BookmarkMoveNode<T>>.unmodifiable(next);
+  }
+
   static int countNodes<T>(List<BookmarkMoveNode<T>> roots) {
     var total = 0;
     for (final node in roots) {

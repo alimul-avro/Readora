@@ -96,7 +96,7 @@ void main() {
               documentName: 'Guide.pdf',
               page: 5,
               pageCount: 100,
-              zoomPercent: 125,
+              zoomPercent: ValueNotifier<int>(125),
               canGoBack: false,
               canGoForward: false,
               hasStagedBookmarkEdits: false,

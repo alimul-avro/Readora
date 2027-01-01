@@ -5,8 +5,16 @@ import 'dart:typed_data';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf_document/pdf_document.dart';
 import 'package:readora/markup/markup_controller.dart';
+import 'package:readora/bookmarks/pdf_append.dart';
 import 'package:readora/markup/markup_exporter.dart';
 import 'package:readora/markup/markup_models.dart';
+
+Uint8List export(Uint8List pdf, List<MarkupShape> shapes) {
+  final tail = buildPdfTail(pdf, [
+    MarkupChange([for (final shape in shapes) shape.encode()]),
+  ]);
+  return Uint8List.fromList([...pdf, ...tail.bytes]);
+}
 
 void main() {
   group('MarkupShape', () {
@@ -117,58 +125,50 @@ void main() {
     });
   });
 
-  test(
-    'applyMarkupExport embeds rectangle, circle, and line into a PDF copy',
-    () {
-      final original = File('test/fixtures/sample.pdf').readAsBytesSync();
-      final shapes = [
-        const MarkupShape(
-          id: 'rect-1',
-          page: 1,
-          type: MarkupTool.rectangle,
-          x1: 50,
-          y1: 50,
-          x2: 200,
-          y2: 140,
-          colorValue: 0xFFEAB308,
-          strokeWidth: 2.0,
-          filled: true,
-        ),
-        const MarkupShape(
-          id: 'circle-1',
-          page: 1,
-          type: MarkupTool.circle,
-          x1: 220,
-          y1: 60,
-          x2: 320,
-          y2: 160,
-          colorValue: 0xFF3B82F6,
-          strokeWidth: 2.5,
-        ),
-        const MarkupShape(
-          id: 'line-1',
-          page: 2,
-          type: MarkupTool.line,
-          x1: 40,
-          y1: 80,
-          x2: 260,
-          y2: 120,
-          colorValue: 0xFFEF4444,
-          strokeWidth: 2.0,
-        ),
-      ];
+  test('the export embeds rectangle, circle, and line into a PDF copy', () {
+    final original = File('test/fixtures/sample.pdf').readAsBytesSync();
+    final shapes = [
+      const MarkupShape(
+        id: 'rect-1',
+        page: 1,
+        type: MarkupTool.rectangle,
+        x1: 50,
+        y1: 50,
+        x2: 200,
+        y2: 140,
+        colorValue: 0xFFEAB308,
+        strokeWidth: 2.0,
+        filled: true,
+      ),
+      const MarkupShape(
+        id: 'circle-1',
+        page: 1,
+        type: MarkupTool.circle,
+        x1: 220,
+        y1: 60,
+        x2: 320,
+        y2: 160,
+        colorValue: 0xFF3B82F6,
+        strokeWidth: 2.5,
+      ),
+      const MarkupShape(
+        id: 'line-1',
+        page: 2,
+        type: MarkupTool.line,
+        x1: 40,
+        y1: 80,
+        x2: 260,
+        y2: 120,
+        colorValue: 0xFFEF4444,
+        strokeWidth: 2.0,
+      ),
+    ];
 
-      final exported = applyMarkupExport(
-        MarkupExportRequest(
-          pdfBytes: original,
-          encodedShapes: shapes.map((s) => s.encode()).toList(),
-        ),
-      );
-      final reopened = PdfDocument.open(exported);
-      expect(reopened.pageCount, 2);
-      expect(exported.length, greaterThan(original.length));
-    },
-  );
+    final exported = export(original, shapes);
+    final reopened = PdfDocument.open(exported);
+    expect(reopened.pageCount, 2);
+    expect(exported.length, greaterThan(original.length));
+  });
 
   test(
     'handles large 120-page PDF markup export without modifying source bytes',
@@ -210,12 +210,7 @@ void main() {
         ),
       ];
 
-      final exported = applyMarkupExport(
-        MarkupExportRequest(
-          pdfBytes: originalBytes,
-          encodedShapes: shapes.map((s) => s.encode()).toList(),
-        ),
-      );
+      final exported = export(originalBytes, shapes);
       expect(originalBytes, equals(originalCopy));
       final reopened = PdfDocument.open(exported);
       expect(reopened.pageCount, 120);

@@ -9,12 +9,16 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.system.Os
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.Executors
@@ -38,6 +42,9 @@ class MainActivity : FlutterActivity() {
     )
 
     private var pendingSave: PendingSave? = null
+
+    /** Cached copies that a tab uses. Only the executor changes it. */
+    private val openCopies = mutableSetOf<String>()
     private var pendingResult: MethodChannel.Result? = null
     private var pendingOpenResult: MethodChannel.Result? = null
     private var pendingTreeResult: MethodChannel.Result? = null
@@ -70,7 +77,7 @@ class MainActivity : FlutterActivity() {
                 }
                 "release" -> runIo(result) {
                     val path = arguments?.get("path") as? String
-                    if (path != null) deleteQuietly(File(path))
+                    if (path != null) openCopies.remove(path) // It stays for the next time, see makeRoom.
                     true
                 }
                 "canWrite" -> runIo(result) {
@@ -78,14 +85,10 @@ class MainActivity : FlutterActivity() {
                     isProviderWritable(uri)
                 }
                 "saveInPlace" -> {
-                    val save = try {
-                        pendingFrom(arguments)
-                    } catch (error: Exception) {
-                        result.error("saf_io", error.message ?: "Invalid save request.", null)
-                        return@setMethodCallHandler
-                    }
                     runIo(result) {
-                        writeInPlaceVerified(save)
+                        val from = (arguments?.get("from") as? Number)?.toLong()
+                            ?: throw IllegalArgumentException("Missing length of the document.")
+                        writeInPlaceVerified(pendingFrom(arguments), from)
                     }
                 }
                 "saveCopy" -> {
@@ -454,40 +457,148 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    /** Copies a provider document into the app cache with a bounded buffer. */
+    /**
+     * Copies a provider document into the app cache with a bounded buffer. A copy from last time is
+     * used again when the document is still the same, so a heavy PDF opens at once.
+     */
     private fun materialize(uri: Uri): Map<String, Any> {
         val folder = File(cacheDir, STAGING_FOLDER)
         if (!folder.exists() && !folder.mkdirs()) {
             throw IllegalStateException("The app cache is unavailable for staging this document.")
         }
-        val target = File(folder, "doc-${UUID.randomUUID()}.pdf")
-        val digest = MessageDigest.getInstance("SHA-256")
-        var total = 0L
-        try {
-            contentResolver.openInputStream(uri)?.use { input ->
-                FileOutputStream(target).use { output ->
-                    val buffer = ByteArray(TRANSFER_BUFFER)
-                    while (true) {
-                        val count = input.read(buffer)
-                        if (count < 0) break
-                        if (count == 0) continue
-                        digest.update(buffer, 0, count)
-                        output.write(buffer, 0, count)
-                        total += count
+        val name = hex(MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())).take(32)
+        val target = File(folder, "doc-$name.pdf")
+        val before = fingerprint(uri)
+        if (!(modified(uri) > 0 && target.isFile && recordOf(target).let { it.isFile && it.readText() == "$before\n${target.length()}" })) {
+            makeRoom(folder, target)
+            recordOf(target).delete()
+            // A viewer that still has the old file open keeps it, and the new one gets its name.
+            target.delete()
+            try {
+                contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(target).use { output ->
+                        val buffer = ByteArray(TRANSFER_BUFFER)
+                        while (true) {
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                        }
                     }
-                    output.flush()
+                } ?: throw IllegalStateException("The provider did not open this document for reading.")
+                if (fingerprint(uri) != before) {
+                    throw IllegalStateException("The document changed while it was being opened. Open it again.")
                 }
-            } ?: throw IllegalStateException("The provider did not open this document for reading.")
-        } catch (error: Exception) {
-            deleteQuietly(target)
-            throw error
+            } catch (error: Exception) {
+                deleteQuietly(target)
+                throw error
+            }
+            remember(target, before)
         }
+        target.setLastModified(System.currentTimeMillis())
+        openCopies.add(target.absolutePath)
         return mapOf(
             "path" to target.absolutePath,
-            "digest" to hex(digest.digest()),
-            "length" to total,
+            "digest" to before,
+            "length" to target.length(),
             "writable" to isProviderWritable(uri),
         )
+    }
+
+    /** Says which state of the document a cached copy has. */
+    private fun recordOf(copy: File) = File(copy.path + ".of")
+
+    private fun remember(copy: File, fingerprint: String) =
+        recordOf(copy).writeText("$fingerprint\n${copy.length()}")
+
+    /** Removes the copies that were used longest ago, so that they never take more than CACHE_LIMIT. */
+    private fun makeRoom(folder: File, keep: File) {
+        var total = 0L
+        val copies = folder.listFiles { file -> file.name.endsWith(".pdf") && file != keep && file.path !in openCopies } ?: return
+        for (file in copies.sortedByDescending { it.lastModified() }) {
+            total += file.length()
+            if (total > CACHE_LIMIT) {
+                recordOf(file).delete()
+                deleteQuietly(file)
+            }
+        }
+    }
+
+    private fun modified(uri: Uri): Long = try {
+        contentResolver.query(
+            uri,
+            arrayOf(DocumentsContract.Document.COLUMN_LAST_MODIFIED),
+            null,
+            null,
+            null,
+        )?.use { if (it.moveToFirst() && !it.isNull(0)) it.getLong(0) else 0L } ?: 0L
+    } catch (_: Exception) {
+        0L
+    }
+
+    /**
+     * Tells quickly whether a document changed: its size, its time and the hash of both ends.
+     * A provider that only streams gets a hash of everything.
+     */
+    private fun fingerprint(uri: Uri): String {
+        try {
+            contentResolver.openFileDescriptor(uri, "r")?.use { descriptor ->
+                val size = descriptor.statSize
+                if (size > 0) {
+                    val channel = FileInputStream(descriptor.fileDescriptor).channel
+                    val hash = MessageDigest.getInstance("SHA-256")
+                    for (start in longArrayOf(0L, maxOf(0L, size - FINGERPRINT_PART))) {
+                        val part = ByteBuffer.allocate(minOf(size, FINGERPRINT_PART).toInt())
+                        readFully(channel, part, start)
+                        hash.update(part.array())
+                    }
+                    return "$size-${modified(uri)}-${hex(hash.digest())}"
+                }
+            }
+        } catch (_: IOException) {
+            // Not a real file: it can't be read from its end.
+        }
+        return digest(uri)
+    }
+
+    private fun readFully(channel: FileChannel, target: ByteBuffer, start: Long) {
+        while (target.hasRemaining()) {
+            if (channel.read(target, start + target.position()) < 0) throw IOException("The document is too short.")
+        }
+    }
+
+    /**
+     * Adds the end of the staged file, after the first [from] bytes, to the document itself. The
+     * rest of it isn't touched. Returns false when the provider can't do that.
+     */
+    private fun append(save: PendingSave, from: Long): Boolean {
+        val descriptor = try {
+            contentResolver.openFileDescriptor(save.source, "rw")
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        descriptor.use {
+            if (it.statSize != from) return false
+            FileInputStream(save.path).channel.use { staged ->
+                val size = staged.size() - from
+                if (size <= 0 || size > APPEND_LIMIT) return false
+                val tail = ByteBuffer.allocate(size.toInt())
+                readFully(staged, tail, from)
+                tail.flip()
+                val output = FileOutputStream(it.fileDescriptor).channel
+                try {
+                    while (tail.hasRemaining()) output.write(tail, from + tail.position())
+                    output.force(true)
+                    val saved = ByteBuffer.allocate(size.toInt())
+                    readFully(FileInputStream(it.fileDescriptor).channel, saved, from)
+                    if (!saved.array().contentEquals(tail.array())) throw IOException("The saved part is different.")
+                    return true
+                } catch (error: IOException) {
+                    // Back to the document as it was.
+                    Os.ftruncate(it.fileDescriptor, from)
+                    throw IllegalStateException("The change could not be written. The PDF is as it was.", error)
+                }
+            }
+        }
     }
 
     private fun pendingFrom(arguments: Map<*, *>?): PendingSave {
@@ -501,7 +612,7 @@ class MainActivity : FlutterActivity() {
             throw IllegalStateException("The staged PDF is no longer available. Reopen the document.")
         }
         val name = arguments?.get("name") as? String ?: "document.pdf"
-        val currentDigest = digest(source)
+        val currentDigest = fingerprint(source)
         if (currentDigest != expectedDigest) {
             throw IllegalStateException("The source changed. Reopen it before saving.")
         }
@@ -522,10 +633,22 @@ class MainActivity : FlutterActivity() {
      * Writes verified staged PDF bytes back into the authorized source SAF URI
      * when the provider explicitly supports write/truncate access.
      */
-    private fun writeInPlaceVerified(save: PendingSave): Map<String, Any> {
+    private fun writeInPlaceVerified(save: PendingSave, from: Long): Map<String, Any> {
         if (!isProviderWritable(save.source)) {
             throw IllegalStateException("READ_ONLY_PROVIDER: This document provider does not allow saving in place. Use Save As.")
         }
+        if (!append(save, from)) rewrite(save)
+        val saved = fingerprint(save.source)
+        remember(File(save.path), saved)
+        return mapOf(
+            "uri" to save.source.toString(),
+            "name" to (displayName(save.source) ?: save.name),
+            "persisted" to true,
+            "digest" to saved,
+        )
+    }
+
+    private fun rewrite(save: PendingSave) {
         val staged = File(save.path)
         val expectedOutput = digestOfFile(staged)
         val outStream = try {
@@ -546,16 +669,9 @@ class MainActivity : FlutterActivity() {
             }
             output.flush()
         }
-        val verifiedDigest = digest(save.source)
-        if (verifiedDigest != expectedOutput) {
+        if (digest(save.source) != expectedOutput) {
             throw IllegalStateException("Saved PDF failed readback verification.")
         }
-        return mapOf(
-            "uri" to save.source.toString(),
-            "name" to (displayName(save.source) ?: save.name),
-            "persisted" to true,
-            "digest" to verifiedDigest,
-        )
     }
 
     private fun writeVerified(target: Uri, save: PendingSave, suggestedName: String): Map<String, Any> {
@@ -582,14 +698,14 @@ class MainActivity : FlutterActivity() {
                 output.flush()
             } ?: throw IllegalStateException("The provider did not open the new copy for writing.")
             if (digest(target) != expectedOutput) throw IllegalStateException("The saved copy failed readback verification.")
-            if (digest(save.source) != save.sourceDigest) throw IllegalStateException("The source changed during saving.")
+            if (fingerprint(save.source) != save.sourceDigest) throw IllegalStateException("The source changed during saving.")
             val persisted = tryPersistPermissions(target)
             val resolvedName = displayName(target) ?: suggestedName
             return mapOf(
                 "uri" to target.toString(),
                 "name" to resolvedName,
                 "persisted" to persisted,
-                "digest" to expectedOutput,
+                "digest" to fingerprint(target),
             )
         } catch (error: Exception) {
             throw IllegalStateException(
@@ -640,13 +756,15 @@ class MainActivity : FlutterActivity() {
 
     private fun hex(bytes: ByteArray): String = bytes.joinToString("") { "%02x".format(it.toInt() and 0xff) }
 
-    /** Removes staged documents left behind by a previous process. */
+    /** Removes files left behind by a previous process, and the oldest cached copies. */
     private fun pruneStagedFiles() {
-        val folder = File(cacheDir, STAGING_FOLDER)
-        val cutoff = System.currentTimeMillis() - STAGING_MAX_AGE_MS
-        val files = folder.listFiles() ?: return
-        for (file in files) {
-            if (file.lastModified() < cutoff) deleteQuietly(file)
+        executor.execute {
+            val folder = File(cacheDir, STAGING_FOLDER)
+            makeRoom(folder, folder)
+            val cutoff = System.currentTimeMillis() - STAGING_MAX_AGE_MS
+            folder.listFiles()?.forEach { if (it.lastModified() < cutoff && it.path !in openCopies) deleteQuietly(it) }
+            cacheDir.listFiles { file -> file.name.startsWith("readora-staged-") || file.name.startsWith("readora-save-") }
+                ?.forEach { deleteQuietly(it) }
         }
     }
 
@@ -687,6 +805,9 @@ class MainActivity : FlutterActivity() {
         const val REQUEST_OPEN_TREE = 7702
         const val TRANSFER_BUFFER = 128 * 1024
         const val STAGING_FOLDER = "readora-staging"
-        const val STAGING_MAX_AGE_MS = 24L * 60L * 60L * 1000L
+        const val STAGING_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L
+        const val CACHE_LIMIT = 512L * 1024L * 1024L
+        const val FINGERPRINT_PART = 64L * 1024L
+        const val APPEND_LIMIT = 32L * 1024L * 1024L
     }
 }

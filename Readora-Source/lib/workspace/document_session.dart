@@ -45,13 +45,13 @@ enum DocumentSaveState {
 class BookmarkHistoryEntry {
   const BookmarkHistoryEntry({
     required this.tree,
-    required this.pendingMoves,
+    required this.pendingSteps,
     required this.pendingDestinationEdits,
     required this.bookmarkOverrides,
   });
 
   final List<BookmarkMoveNode<PdfOutlineNode>> tree;
-  final List<OutlineMoveStep> pendingMoves;
+  final List<OutlineStep> pendingSteps;
   final Map<String, ({List<int> path, int page, String title})>
   pendingDestinationEdits;
   final Map<String, int> bookmarkOverrides;
@@ -97,7 +97,6 @@ class DocumentSession {
   Uri? sourceUri;
   String? sourceDigest;
   Uint8List? bytes;
-  Uint8List? stagedBytes;
   int? fileSizeBytes;
   int openDurationMs;
 
@@ -119,7 +118,7 @@ class DocumentSession {
 
   List<PdfOutlineNode> outline = <PdfOutlineNode>[];
   List<BookmarkMoveNode<PdfOutlineNode>> bookmarkTree = const [];
-  final List<OutlineMoveStep> pendingOutlineMoves = <OutlineMoveStep>[];
+  final List<OutlineStep> pendingOutlineSteps = <OutlineStep>[];
   final List<BookmarkHistoryEntry> bookmarkUndoStack = <BookmarkHistoryEntry>[];
   final List<BookmarkHistoryEntry> bookmarkRedoStack = <BookmarkHistoryEntry>[];
   Map<String, int> bookmarkOverrides;
@@ -137,9 +136,7 @@ class DocumentSession {
   DateTime lastActiveAt;
 
   bool get hasPendingBookmarkEdits =>
-      stagedBytes != null ||
-      pendingDestinationEdits.isNotEmpty ||
-      pendingOutlineMoves.isNotEmpty;
+      pendingDestinationEdits.isNotEmpty || pendingOutlineSteps.isNotEmpty;
 
   void syncSaveState() {
     if (saveState == DocumentSaveState.saving) return;
@@ -154,7 +151,7 @@ class DocumentSession {
 
   void clearPendingOutlineReorg() {
     bookmarkTree = const [];
-    pendingOutlineMoves.clear();
+    pendingOutlineSteps.clear();
     bookmarkUndoStack.clear();
     bookmarkRedoStack.clear();
     selectedBookmarkIds = const <String>{};

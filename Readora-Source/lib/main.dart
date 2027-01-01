@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
 
-import 'package:crypto/crypto.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
@@ -15,9 +14,9 @@ import 'package:window_manager/window_manager.dart';
 import 'bookmarks/android_documents.dart';
 import 'bookmarks/bookmark_destinations.dart';
 import 'bookmarks/bookmark_move_engine.dart';
-import 'bookmarks/outline_edit.dart';
+import 'bookmarks/outline_change.dart';
+import 'bookmarks/pdf_append.dart';
 import 'bookmarks/safe_copy.dart';
-import 'bookmarks/safe_save.dart';
 import 'core/app_version.dart';
 import 'core/services/app_updater.dart';
 import 'core/services/update_widgets.dart';
@@ -50,14 +49,6 @@ import 'ui/liquid_glass.dart';
 import 'workspace/document_session.dart';
 import 'workspace/tab_bar.dart';
 import 'workspace/workspace_layout.dart';
-
-Future<Uint8List> _readFileBytesInIsolate(String path) =>
-    Isolate.run(() => File(path).readAsBytesSync());
-
-/// Documents above this size skip the in-memory outline cross-check after an
-/// Android save; the host already proved the copy byte-identical by streaming
-/// SHA-256 while writing it.
-const int _inlineInspectionLimit = 24 * 1024 * 1024;
 
 /// Ceiling for PDFium's decoded page-image cache. The pdfrx default is 100 MB,
 /// which is more than half of a normal Android heap once page buffers and the
@@ -196,11 +187,22 @@ class _ReaderScreenState extends State<ReaderScreen>
   Timer? _saveTimer;
   bool _restoring = false;
   bool _openingViewer = false;
+  bool _restoringTabs = false;
+
+  /// The titles and the nesting of the bookmarks in the saved PDF, as the viewer reads them.
+  List<Object?>? _savedShape;
+
+  /// The viewer as built last, and what it was built for. While that stays the same, a rebuild of
+  /// the screen leaves the PDF alone.
+  Widget? _viewer;
+  Object? _viewerFor;
   bool _closing = false;
   ReaderViewMode viewMode = ReaderViewMode.fitWidth;
   bool singlePage = false;
   int rotationQuarterTurns = 0;
-  int _zoomPercent = 100;
+  final ValueNotifier<int> _shownZoom = ValueNotifier<int>(100);
+  int get _zoomPercent => _shownZoom.value;
+  set _zoomPercent(int value) => _shownZoom.value = value;
 
   /// Persisted bookmark destination overrides (`stableBookmarkId -> oneBasedPage`).
   Map<String, int> _bookmarkOverrides = <String, int>{};
@@ -213,14 +215,14 @@ class _ReaderScreenState extends State<ReaderScreen>
   /// Session-stable hierarchical bookmark tree for drag-and-drop reorganization.
   List<BookmarkMoveNode<PdfOutlineNode>> _bookmarkTree = const [];
 
-  /// Ordered PDF-native move steps pending explicit PDF save/embed.
-  final List<OutlineMoveStep> _pendingOutlineMoves = <OutlineMoveStep>[];
+  /// Bookmark changes that the next save writes into the PDF, in order.
+  final List<OutlineStep> _pendingOutlineSteps = <OutlineStep>[];
 
   /// Lightweight structural undo/redo stacks for bookmark reorganization.
-  final List<_BookmarkHistoryEntry> _bookmarkUndoStack =
-      <_BookmarkHistoryEntry>[];
-  final List<_BookmarkHistoryEntry> _bookmarkRedoStack =
-      <_BookmarkHistoryEntry>[];
+  final List<BookmarkHistoryEntry> _bookmarkUndoStack =
+      <BookmarkHistoryEntry>[];
+  final List<BookmarkHistoryEntry> _bookmarkRedoStack =
+      <BookmarkHistoryEntry>[];
 
   /// Active multi-selection and cut clipboard inside the bookmark panel.
   Set<String> _selectedBookmarkIds = const <String>{};
@@ -239,7 +241,6 @@ class _ReaderScreenState extends State<ReaderScreen>
   String? _explorerLastLocation;
   final ExplorerHistory _explorerHistory = ExplorerHistory();
   ExplorerSortOrder _explorerSortOrder = const ExplorerSortOrder();
-  bool _viewerDetachedForSave = false;
   bool _activeReadOnly = false;
   bool _searchCaseSensitive = false;
   Stopwatch? _openStopwatch;
@@ -256,13 +257,11 @@ class _ReaderScreenState extends State<ReaderScreen>
       : null;
 
   bool get hasPendingBookmarkEdits =>
-      stagedBytes != null ||
-      _pendingDestinationEdits.isNotEmpty ||
-      _pendingOutlineMoves.isNotEmpty;
+      _pendingDestinationEdits.isNotEmpty || _pendingOutlineSteps.isNotEmpty;
 
   void _clearPendingOutlineReorg() {
     _bookmarkTree = const [];
-    _pendingOutlineMoves.clear();
+    _pendingOutlineSteps.clear();
     _bookmarkUndoStack.clear();
     _bookmarkRedoStack.clear();
     _selectedBookmarkIds = const <String>{};
@@ -560,6 +559,17 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   Future<void> _restoreWorkspaceTabsOrLastDocument() async {
     if (hasDocument || !mounted) return;
+    // Only the tab in front is loaded, not each tab on the way to it.
+    _restoringTabs = true;
+    try {
+      await _restoreWorkspaceTabs();
+    } finally {
+      _restoringTabs = false;
+      if (mounted) setState(() {});
+    }
+  }
+
+  Future<void> _restoreWorkspaceTabs() async {
     try {
       final savedTabs = await database.loadWorkspaceTabs();
       if (savedTabs.isNotEmpty) {
@@ -611,6 +621,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   void _onMarkupChanged() {
+    _viewer = null;
     toolbarVisibility.setPinnedOpen(searchVisible || markupController.active);
     if (mounted) setState(() {});
   }
@@ -782,8 +793,9 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   ReadingDestination currentDestination() {
-    if (!controller.isReady) {
-      return ReadingDestination(page: page, x: 0, y: 0, zoom: 1);
+    if (!controller.isReady || _openingViewer) {
+      return _pendingRestore ??
+          ReadingDestination(page: page, x: 0, y: 0, zoom: 1);
     }
     try {
       final visible = controller.visibleRect;
@@ -807,9 +819,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   void _onViewportChanged() {
     if (controller.isReady) {
       final nextZoom = (controller.currentZoom * 100).round().clamp(10, 1000);
-      if (nextZoom != _zoomPercent && mounted) {
-        setState(() => _zoomPercent = nextZoom);
-      }
+      _zoomPercent = nextZoom;
     }
     if (_restoring ||
         _openingViewer ||
@@ -886,6 +896,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   bool searchVisible = false;
 
   void _searchUpdated() {
+    _viewer = null;
     if (mounted) setState(() {});
   }
 
@@ -924,13 +935,13 @@ class _ReaderScreenState extends State<ReaderScreen>
     markupController.dispose();
     controller.removeListener(_onViewportChanged);
     searchInput.dispose();
+    _shownZoom.dispose();
     unawaited(_persistState());
     unawaited(_persistMarkup());
     super.dispose();
   }
 
   Uint8List? bytes;
-  Uint8List? stagedBytes;
   String? sourceDigest;
   bool busy = false;
   String? localPath;
@@ -1047,7 +1058,6 @@ class _ReaderScreenState extends State<ReaderScreen>
       ..sourceUri = sourceUri
       ..sourceDigest = sourceDigest
       ..bytes = bytes
-      ..stagedBytes = stagedBytes
       ..page = page
       ..count = count
       ..zoomPercent = _zoomPercent
@@ -1065,9 +1075,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       ..cutBookmarkIds = List<String>.of(_cutBookmarkIds)
       ..lastActiveAt = DateTime.now();
 
-    active.pendingOutlineMoves
+    active.pendingOutlineSteps
       ..clear()
-      ..addAll(_pendingOutlineMoves);
+      ..addAll(_pendingOutlineSteps);
     active.pendingDestinationEdits
       ..clear()
       ..addAll(_pendingDestinationEdits);
@@ -1077,7 +1087,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         _bookmarkUndoStack.map(
           (e) => BookmarkHistoryEntry(
             tree: e.tree,
-            pendingMoves: e.pendingMoves,
+            pendingSteps: e.pendingSteps,
             pendingDestinationEdits: e.pendingDestinationEdits,
             bookmarkOverrides: e.bookmarkOverrides,
           ),
@@ -1089,7 +1099,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         _bookmarkRedoStack.map(
           (e) => BookmarkHistoryEntry(
             tree: e.tree,
-            pendingMoves: e.pendingMoves,
+            pendingSteps: e.pendingSteps,
             pendingDestinationEdits: e.pendingDestinationEdits,
             bookmarkOverrides: e.bookmarkOverrides,
           ),
@@ -1155,7 +1165,6 @@ class _ReaderScreenState extends State<ReaderScreen>
       sourceUri = target.sourceUri;
       sourceDigest = target.sourceDigest;
       bytes = target.bytes;
-      stagedBytes = target.stagedBytes;
       _activeReadOnly = target.readOnly;
       _lastOpenDurationMs = target.openDurationMs;
       page = target.page;
@@ -1174,9 +1183,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       _bookmarkOverrides = Map<String, int>.of(target.bookmarkOverrides);
       _selectedBookmarkIds = Set<String>.of(target.selectedBookmarkIds);
       _cutBookmarkIds = List<String>.of(target.cutBookmarkIds);
-      _pendingOutlineMoves
+      _pendingOutlineSteps
         ..clear()
-        ..addAll(target.pendingOutlineMoves);
+        ..addAll(target.pendingOutlineSteps);
       _pendingDestinationEdits
         ..clear()
         ..addAll(target.pendingDestinationEdits);
@@ -1184,9 +1193,9 @@ class _ReaderScreenState extends State<ReaderScreen>
         ..clear()
         ..addAll(
           target.bookmarkUndoStack.map(
-            (e) => _BookmarkHistoryEntry(
+            (e) => BookmarkHistoryEntry(
               tree: e.tree,
-              pendingMoves: e.pendingMoves,
+              pendingSteps: e.pendingSteps,
               pendingDestinationEdits: e.pendingDestinationEdits,
               bookmarkOverrides: e.bookmarkOverrides,
             ),
@@ -1196,9 +1205,9 @@ class _ReaderScreenState extends State<ReaderScreen>
         ..clear()
         ..addAll(
           target.bookmarkRedoStack.map(
-            (e) => _BookmarkHistoryEntry(
+            (e) => BookmarkHistoryEntry(
               tree: e.tree,
-              pendingMoves: e.pendingMoves,
+              pendingSteps: e.pendingSteps,
               pendingDestinationEdits: e.pendingDestinationEdits,
               bookmarkOverrides: e.bookmarkOverrides,
             ),
@@ -1337,13 +1346,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       } catch (_) {}
     }
 
+    // A quick look at the size, the time and both ends of the file. Hashing all of it took seconds.
     final digest =
-        knownDigest ??
-        (path != null
-            ? await const SafePdfCopy().digestFile(path)
-            : data == null
-            ? null
-            : sha256.convert(data).toString());
+        knownDigest ?? (path != null ? await fingerprint(path) : null);
 
     StoredReaderState? restored;
     BookmarkTreeState? savedTreeState;
@@ -1414,7 +1419,6 @@ class _ReaderScreenState extends State<ReaderScreen>
       _sessions.add(session);
       _activeSessionIndex = _sessions.length - 1;
       bytes = data;
-      stagedBytes = null;
       _pendingDestinationEdits.clear();
       _clearPendingOutlineReorg();
       _bookmarkOverrides = loadedOverrides;
@@ -1675,7 +1679,6 @@ class _ReaderScreenState extends State<ReaderScreen>
       localPath = null;
       bytes = null;
       sourceUri = null;
-      stagedBytes = null;
       _pendingDestinationEdits.clear();
       _clearPendingOutlineReorg();
       _bookmarkOverrides = <String, int>{};
@@ -2242,7 +2245,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       );
     });
     final id = documentId;
-    if (id != null) {
+    if (id != null && !stableId.startsWith(_newBookmark)) {
       try {
         await database.upsertBookmarkOverride(
           documentId: id,
@@ -2262,49 +2265,44 @@ class _ReaderScreenState extends State<ReaderScreen>
     notice('Bookmark "$label" now points to page $validPage.');
   }
 
-  /// Materializes candidate PDF bytes ONLY when the user explicitly saves a
-  /// PDF copy/replacement, combining any staged structural edits, pending
-  /// drag-and-drop moves, and pending destination overrides inside one
-  /// background worker isolate pass.
-  Future<Uint8List?> _materializePendingBookmarkBytes() async {
-    if (!hasPendingBookmarkEdits) return null;
-    if (_pendingDestinationEdits.isEmpty && _pendingOutlineMoves.isEmpty) {
-      return stagedBytes;
-    }
+  /// Starts the id of a bookmark that was added since the last save.
+  static const _newBookmark = 'new:';
 
-    Uint8List base;
-    if (stagedBytes != null) {
-      base = stagedBytes!;
-    } else if (localPath != null) {
-      if (await const SafePdfCopy().digestFile(localPath!) != sourceDigest) {
-        throw StateError('The original changed. Reopen it before saving.');
-      }
-      base = await _readFileBytesInIsolate(localPath!);
-    } else if (bytes != null) {
-      base = bytes!;
-    } else {
-      return null;
-    }
+  /// All bookmark changes that the PDF doesn't have yet, also pages that were set in an earlier
+  /// session and never saved.
+  PdfChange _pendingBookmarkChange() {
+    final paths = BookmarkMoveEngine.indexPaths(_bookmarkTree);
+    return OutlineChange(List<OutlineStep>.of(_pendingOutlineSteps), [
+      for (final MapEntry(key: id, value: target) in _bookmarkOverrides.entries)
+        if (paths[id] != null && target >= 1 && target <= count)
+          (path: paths[id]!, pageIndex: target - 1),
+    ], _savedShape);
+  }
 
-    final totalPages = controller.isReady ? controller.pageCount : count;
-    final currentPaths = BookmarkMoveEngine.indexPaths(_bookmarkTree);
-    final edits = <({List<int> path, int pageIndex})>[
-      for (final entry in _pendingDestinationEdits.entries)
-        (
-          path: currentPaths[entry.key] ?? entry.value.path,
-          pageIndex: BookmarkDestinationMath.toPdfZeroBasedPageIndex(
-            entry.value.page,
-            totalPages,
-          ),
-        ),
-    ];
-    return persistOutlineChangesInIsolate(
-      BatchOutlinePersistRequest(
-        bytes: base,
-        moves: List<OutlineMoveStep>.unmodifiable(_pendingOutlineMoves),
-        destinationEdits: edits,
-      ),
-    );
+  /// After a save, the bookmarks on screen are those in the PDF. Nothing has to be loaded again.
+  void _bookmarksSaved() {
+    List<PdfOutlineNode> saved(List<BookmarkMoveNode<PdfOutlineNode>> nodes) =>
+        [
+          for (final node in nodes)
+            PdfOutlineNode(
+              title: node.payload.title,
+              dest: switch (_bookmarkOverrides[node.id]) {
+                final target? when target >= 1 && target <= count => PdfDest(
+                  target,
+                  PdfDestCommand.fit,
+                  null,
+                ),
+                _ => node.payload.dest,
+              },
+              children: saved(node.children),
+            ),
+        ];
+    outline = saved(_bookmarkTree);
+    _pendingDestinationEdits.clear();
+    _clearPendingOutlineReorg();
+    _bookmarkOverrides = <String, int>{};
+    _bookmarkTree = _buildBookmarkTree(outline);
+    _savedShape = outlineShape(outline);
   }
 
   List<BookmarkMoveNode<PdfOutlineNode>> _buildBookmarkTree(
@@ -2345,15 +2343,11 @@ class _ReaderScreenState extends State<ReaderScreen>
       ),
   ];
 
-  void _commitBookmarkMoveResult(
-    BookmarkMoveResult<PdfOutlineNode> result, {
-    String? noticeMessage,
-  }) {
-    if (!result.changed) return;
+  void _recordBookmarkUndo() {
     _bookmarkUndoStack.add(
-      _BookmarkHistoryEntry(
+      BookmarkHistoryEntry(
         tree: _bookmarkTree,
-        pendingMoves: List<OutlineMoveStep>.of(_pendingOutlineMoves),
+        pendingSteps: List<OutlineStep>.of(_pendingOutlineSteps),
         pendingDestinationEdits: Map.of(_pendingDestinationEdits),
         bookmarkOverrides: Map<String, int>.of(_bookmarkOverrides),
       ),
@@ -2362,6 +2356,14 @@ class _ReaderScreenState extends State<ReaderScreen>
       _bookmarkUndoStack.removeAt(0);
     }
     _bookmarkRedoStack.clear();
+  }
+
+  void _commitBookmarkMoveResult(
+    BookmarkMoveResult<PdfOutlineNode> result, {
+    String? noticeMessage,
+  }) {
+    if (!result.changed) return;
+    _recordBookmarkUndo();
 
     // Update pending destination edit paths to match post-move locations while
     // preserving every bookmark's stable ID and target page.
@@ -2388,7 +2390,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     setState(() {
       _bookmarkTree = result.roots;
       outline = _toPdfOutlineNodes(result.roots);
-      _pendingOutlineMoves.addAll(result.steps);
+      _pendingOutlineSteps.addAll(result.steps);
       if (expandedTreeState != null) {
         _savedBookmarkTreeState = expandedTreeState;
       }
@@ -2470,9 +2472,9 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (_bookmarkUndoStack.isEmpty) return;
     final previous = _bookmarkUndoStack.removeLast();
     _bookmarkRedoStack.add(
-      _BookmarkHistoryEntry(
+      BookmarkHistoryEntry(
         tree: _bookmarkTree,
-        pendingMoves: List<OutlineMoveStep>.of(_pendingOutlineMoves),
+        pendingSteps: List<OutlineStep>.of(_pendingOutlineSteps),
         pendingDestinationEdits: Map.of(_pendingDestinationEdits),
         bookmarkOverrides: Map<String, int>.of(_bookmarkOverrides),
       ),
@@ -2480,9 +2482,9 @@ class _ReaderScreenState extends State<ReaderScreen>
     setState(() {
       _bookmarkTree = previous.tree;
       outline = _toPdfOutlineNodes(previous.tree);
-      _pendingOutlineMoves
+      _pendingOutlineSteps
         ..clear()
-        ..addAll(previous.pendingMoves);
+        ..addAll(previous.pendingSteps);
       _pendingDestinationEdits
         ..clear()
         ..addAll(previous.pendingDestinationEdits);
@@ -2494,9 +2496,9 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (_bookmarkRedoStack.isEmpty) return;
     final next = _bookmarkRedoStack.removeLast();
     _bookmarkUndoStack.add(
-      _BookmarkHistoryEntry(
+      BookmarkHistoryEntry(
         tree: _bookmarkTree,
-        pendingMoves: List<OutlineMoveStep>.of(_pendingOutlineMoves),
+        pendingSteps: List<OutlineStep>.of(_pendingOutlineSteps),
         pendingDestinationEdits: Map.of(_pendingDestinationEdits),
         bookmarkOverrides: Map<String, int>.of(_bookmarkOverrides),
       ),
@@ -2504,9 +2506,9 @@ class _ReaderScreenState extends State<ReaderScreen>
     setState(() {
       _bookmarkTree = next.tree;
       outline = _toPdfOutlineNodes(next.tree);
-      _pendingOutlineMoves
+      _pendingOutlineSteps
         ..clear()
-        ..addAll(next.pendingMoves);
+        ..addAll(next.pendingSteps);
       _pendingDestinationEdits
         ..clear()
         ..addAll(next.pendingDestinationEdits);
@@ -2657,7 +2659,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         builder: (context) => GlassDialog(
           title: const Text('Delete bookmark?'),
           content: const Text(
-            'This also removes its nested bookmarks from the pending copy.',
+            'This also deletes the bookmarks inside it. The PDF changes when you save.',
           ),
           actions: [
             TextButton(
@@ -2675,74 +2677,70 @@ class _ReaderScreenState extends State<ReaderScreen>
     }
     setState(() => busy = true);
     try {
-      Uint8List input;
-      if (stagedBytes != null) {
-        input = stagedBytes!;
-      } else if (localPath != null) {
-        if (await const SafePdfCopy().digestFile(localPath!) != sourceDigest) {
-          throw StateError('The original changed. Reopen it before editing.');
-        }
-        input = await _readFileBytesInIsolate(localPath!);
-        if (await const SafePdfCopy().digestFile(localPath!) != sourceDigest) {
-          throw StateError('The original changed while it was being read.');
-        }
-      } else {
-        input = bytes!;
+      final file = localPath;
+      final shape = _savedShape;
+      if (file != null && shape != null && _checkedRevision != revision) {
+        await checkEditable(file, shape);
+        _checkedRevision = revision;
       }
-      if (_pendingOutlineMoves.isNotEmpty) {
-        input = await persistOutlineChangesInIsolate(
-          BatchOutlinePersistRequest(
-            bytes: input,
-            moves: List<OutlineMoveStep>.unmodifiable(_pendingOutlineMoves),
-            destinationEdits: const [],
-          ),
-        );
-      }
-      // Only plain data crosses the isolate boundary. The worker entry point is
-      // a top-level function, so the closure it sends cannot capture this
-      // State, its Timer, a BuildContext or any callback.
-      final totalPages = controller.pageCount > 0
-          ? controller.pageCount
-          : count;
-      final request = OutlineEditRequest(
-        action: action,
-        bytes: input,
-        path: path == null ? null : List<int>.unmodifiable(path),
-        title: title,
-        pageIndex: BookmarkDestinationMath.toPdfZeroBasedPageIndex(
-          livePage.clamp(1, math.max(1, totalPages)),
-          math.max(1, totalPages),
-        ),
-        siblingCount: path == null ? 0 : _siblingsAt(path).length,
-        expectedShape: outlineShape(outline),
-      );
-      final result = await runOutlineEditInIsolate(request);
       if (!mounted) return;
-      searcher.resetTextSearch();
-      final previousPosition = currentDestination();
-      setState(() {
-        _pendingRestore = previousPosition;
-        _openingViewer = true;
-        stagedBytes = result.bytes;
-        _clearPendingOutlineReorg();
-        revision++;
-        outline = [];
-      });
-      if (action == 'destination' && result.destinationPageIndex != null) {
-        notice(
-          'Bookmark "${result.title}" now points to page '
-          '${result.destinationPageIndex! + 1}. Save to embed the change.',
-        );
-      } else {
-        notice('Bookmark change is pending. Save a copy to embed it.');
+      final List<BookmarkMoveNode<PdfOutlineNode>> tree;
+      final OutlineStep step;
+      switch (action) {
+        case 'add':
+          final parent = path ?? const <int>[];
+          step = OutlineAddStep(parent, title!, livePage - 1);
+          tree = BookmarkMoveEngine.add(
+            _bookmarkTree,
+            parent,
+            BookmarkMoveNode<PdfOutlineNode>(
+              id: '$_newBookmark${DateTime.now().microsecondsSinceEpoch}',
+              title: title,
+              payload: PdfOutlineNode(
+                title: title,
+                dest: PdfDest(livePage, PdfDestCommand.fit, null),
+                children: const [],
+              ),
+              children: const [],
+            ),
+          );
+        case 'rename':
+          step = OutlineRenameStep(List<int>.of(path!), title!);
+          tree = BookmarkMoveEngine.update(
+            _bookmarkTree,
+            path,
+            (node) => BookmarkMoveNode<PdfOutlineNode>(
+              id: node.id,
+              title: title!,
+              payload: PdfOutlineNode(
+                title: title,
+                dest: node.payload.dest,
+                children: node.payload.children,
+              ),
+              children: node.children,
+            ),
+          );
+        case 'delete':
+          step = OutlineDeleteStep(List<int>.of(path!));
+          tree = BookmarkMoveEngine.remove(_bookmarkTree, path);
+        default:
+          throw StateError('Unknown bookmark action.');
       }
-    } on RangeError {
+      _recordBookmarkUndo();
+      setState(() {
+        _bookmarkTree = tree;
+        outline = _toPdfOutlineNodes(tree);
+        _pendingOutlineSteps.add(step);
+      });
+      unawaited(_syncWindowTitle());
       notice(
-        'That bookmark or page is no longer available. Reopen the document and try again. Nothing was changed.',
-      );
-    } on ArgumentError {
-      notice(
-        'That bookmark change is not valid for this PDF. Nothing was changed.',
+        switch (action) {
+          'add' => 'Bookmark added at page $livePage.',
+          'rename' => 'Bookmark renamed.',
+          _ => 'Bookmark deleted.',
+        },
+        actionLabel: 'Save to PDF',
+        onAction: () => unawaited(_savePendingChanges()),
       );
     } on UnsupportedError catch (error) {
       notice(
@@ -2758,6 +2756,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       if (mounted) setState(() => busy = false);
     }
   }
+
+  /// The revision of the open PDF that was found to be editable.
+  int? _checkedRevision;
 
   /// One clean sentence from a worker failure, without a Dart stack trace.
   String _workerMessage(RemoteError error) {
@@ -2779,12 +2780,14 @@ class _ReaderScreenState extends State<ReaderScreen>
     return cleaned.isEmpty ? 'the PDF engine rejected the change.' : cleaned;
   }
 
-  List<PdfOutlineNode> _siblingsAt(List<int> path) {
-    var items = outline;
-    for (final index in path.take(path.length - 1)) {
-      items = items[index].children;
+  Future<void> _clearSavedOverrides() async {
+    final id = documentId;
+    if (id == null) return;
+    try {
+      await database.clearBookmarkOverrides(id);
+    } catch (_) {
+      // They say the same as the PDF now.
     }
-    return items;
   }
 
   Future<bool> saveInPlace() async {
@@ -2802,7 +2805,6 @@ class _ReaderScreenState extends State<ReaderScreen>
       return false;
     }
 
-    final position = currentDestination();
     final progressId = _notifications.notify(
       message: 'Saving changes to "$name"…',
       kind: ReadoraNotificationKind.progress,
@@ -2812,57 +2814,26 @@ class _ReaderScreenState extends State<ReaderScreen>
       _activeSession?.saveState = DocumentSaveState.saving;
     });
     try {
-      final candidate = await _materializePendingBookmarkBytes();
-      if (candidate == null) return false;
-
-      // Detach PdfViewer momentarily so Windows PDFium releases its OS file
-      // handle on localPath before SafePdfSave performs the verified replace.
-      if (mounted) {
-        setState(() => _viewerDetachedForSave = true);
-      }
-      await Future<void>.delayed(const Duration(milliseconds: 180));
-
-      final source = File(localPath!);
-      final result = await const SafePdfSave().replace(
-        path: localPath!,
-        expectedSourceDigest: sourceDigest!,
-        candidate: candidate,
-        backupDirectory:
-            '${source.parent.path}${Platform.pathSeparator}Readora Backups',
-      );
-      final id = documentId;
-      if (id != null) {
-        await database.clearBookmarkOverrides(id);
-      }
-      if (!mounted) return false;
+      final digest = await appendToPdf(localPath!, sourceDigest!, [
+        _pendingBookmarkChange(),
+      ]);
+      if (!mounted) return true;
       setState(() {
-        _viewerDetachedForSave = false;
-        _pendingRestore = position;
-        _openingViewer = true;
-        sourceDigest = result.digest;
-        stagedBytes = null;
-        _pendingDestinationEdits.clear();
-        _clearPendingOutlineReorg();
-        _bookmarkOverrides = <String, int>{};
-        bytes = null;
-        revision++;
-        outline = [];
+        sourceDigest = digest;
+        _bookmarksSaved();
         _activeSession?.saveState = DocumentSaveState.saved;
       });
+      await _clearSavedOverrides();
       await _persistState();
       await _syncWindowTitle();
       await refreshLibrary();
       _notifications.dismissById(progressId);
-      notice(
-        'Saved and verified "$name". Backup kept in Readora Backups.',
-        kind: ReadoraNotificationKind.success,
-      );
+      notice('Saved in "$name".', kind: ReadoraNotificationKind.success);
       return true;
     } catch (error) {
       _notifications.dismissById(progressId);
       if (mounted) {
         setState(() {
-          _viewerDetachedForSave = false;
           _activeSession?.saveState = DocumentSaveState.failed;
           _activeSession?.lastSaveError = '$error';
         });
@@ -2878,7 +2849,6 @@ class _ReaderScreenState extends State<ReaderScreen>
       if (mounted) {
         setState(() {
           busy = false;
-          _viewerDetachedForSave = false;
         });
       }
     }
@@ -2894,51 +2864,44 @@ class _ReaderScreenState extends State<ReaderScreen>
       busy = true;
       _activeSession?.saveState = DocumentSaveState.saving;
     });
-    File? tempFile;
     try {
-      final candidate = await _materializePendingBookmarkBytes();
-      if (candidate == null) return false;
-      final dir = Directory.systemTemp;
-      tempFile = File(
-        '${dir.path}${Platform.pathSeparator}readora-save-${DateTime.now().microsecondsSinceEpoch}.pdf',
-      );
-      await tempFile.writeAsBytes(candidate, flush: true);
-
-      final saved = await const AndroidDocuments().saveInPlace(
-        source: sourceUri!,
-        sourceDigest: sourceDigest!,
-        name: name,
-        path: tempFile.path,
-      );
-      final staged = await const AndroidDocuments().materialize(saved.uri);
-      final id = documentId;
-      if (id != null) {
-        await database.clearBookmarkOverrides(id);
+      final file = File(localPath!);
+      final before = await file.length();
+      // The app's own copy gets the change first, and is checked. Then the same few KB are added
+      // to the original.
+      await appendToPdf(file.path, await fingerprint(file.path), [
+        _pendingBookmarkChange(),
+      ]);
+      final String? digest;
+      try {
+        final saved = await const AndroidDocuments().saveInPlace(
+          source: sourceUri!,
+          sourceDigest: sourceDigest!,
+          name: name,
+          path: file.path,
+          from: before,
+        );
+        digest = saved.digest;
+      } catch (_) {
+        final raf = await file.open(mode: FileMode.append);
+        try {
+          await raf.truncate(before);
+        } finally {
+          await raf.close();
+        }
+        rethrow;
       }
-      final position = currentDestination();
-      if (!mounted) return false;
+      if (!mounted) return true;
       setState(() {
-        _pendingRestore = position;
-        _openingViewer = true;
-        localPath = staged.path;
-        sourceDigest = staged.digest;
-        _activeReadOnly = !staged.writable;
-        stagedBytes = null;
-        _pendingDestinationEdits.clear();
-        _clearPendingOutlineReorg();
-        _bookmarkOverrides = <String, int>{};
-        bytes = null;
-        revision++;
-        outline = [];
+        sourceDigest = digest;
+        _bookmarksSaved();
         _activeSession?.saveState = DocumentSaveState.saved;
       });
+      await _clearSavedOverrides();
       await _persistState();
       await refreshLibrary();
       _notifications.dismissById(progressId);
-      notice(
-        'Saved and verified "$name".',
-        kind: ReadoraNotificationKind.success,
-      );
+      notice('Saved in "$name".', kind: ReadoraNotificationKind.success);
       return true;
     } catch (error) {
       _notifications.dismissById(progressId);
@@ -2964,11 +2927,6 @@ class _ReaderScreenState extends State<ReaderScreen>
       );
       return false;
     } finally {
-      if (tempFile != null && await tempFile.exists()) {
-        try {
-          await tempFile.delete();
-        } catch (_) {}
-      }
       if (mounted) setState(() => busy = false);
     }
   }
@@ -3027,16 +2985,14 @@ class _ReaderScreenState extends State<ReaderScreen>
     final folder = folderUri.toFilePath();
     setState(() => busy = true);
     try {
-      final candidate = await _materializePendingBookmarkBytes();
-      if (candidate == null) return false;
       final saved = await const SafePdfCopy().write(
         sourcePath: localPath!,
-        expectedSourceDigest: sourceDigest!,
+        expectedFingerprint: sourceDigest!,
         directory: folder,
-        candidate: candidate,
+        changes: [_pendingBookmarkChange()],
         customFileName: chosenName,
       );
-      final digest = await const SafePdfCopy().digestFile(saved.path);
+      final digest = await fingerprint(saved.path);
       final savedId = Uri.file(saved.path).toString();
       final savedName = saved.path.split(RegExp(r'[/\\]')).last;
       try {
@@ -3059,7 +3015,6 @@ class _ReaderScreenState extends State<ReaderScreen>
         sourceUri = null;
         sourceDigest = digest;
         name = savedName;
-        stagedBytes = null;
         _pendingDestinationEdits.clear();
         _clearPendingOutlineReorg();
         _bookmarkOverrides = <String, int>{};
@@ -3107,13 +3062,11 @@ class _ReaderScreenState extends State<ReaderScreen>
     final folder = folderUri.toFilePath();
     setState(() => busy = true);
     try {
-      final candidate = await _materializePendingBookmarkBytes();
-      if (candidate == null) return false;
       final saved = await const SafePdfCopy().write(
         sourcePath: localPath!,
-        expectedSourceDigest: sourceDigest!,
+        expectedFingerprint: sourceDigest!,
         directory: folder,
-        candidate: candidate,
+        changes: [_pendingBookmarkChange()],
       );
       final savedId = Uri.file(saved.path).toString();
       try {
@@ -3151,15 +3104,14 @@ class _ReaderScreenState extends State<ReaderScreen>
   Future<bool> saveAndroidCopy() async {
     var saved = false;
     var offerPicker = false;
+    String? stagedPath;
     try {
       final tree = await FilePicker.pickDirectory(
         dialogTitle: 'Choose a folder for a new PDF copy',
       );
       if (tree == null || !mounted) return false;
       setState(() => busy = true);
-      final candidate = await _materializePendingBookmarkBytes();
-      if (candidate == null) return false;
-      final stagedPath = await _stageCandidate(candidate);
+      stagedPath = await _stageCopy([_pendingBookmarkChange()]);
       final result = await const AndroidDocuments().saveCopy(
         source: sourceUri!,
         tree: tree,
@@ -3172,6 +3124,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       notice('Folder save did not complete: $e');
       offerPicker = true;
     } finally {
+      await _deleteStaged(stagedPath);
       if (mounted) setState(() => busy = false);
     }
     if (offerPicker && mounted) {
@@ -3208,11 +3161,10 @@ class _ReaderScreenState extends State<ReaderScreen>
         sourceDigest == null) {
       return false;
     }
+    String? stagedPath;
     try {
       setState(() => busy = true);
-      final candidate = await _materializePendingBookmarkBytes();
-      if (candidate == null) return false;
-      final stagedPath = await _stageCandidate(candidate);
+      stagedPath = await _stageCopy([_pendingBookmarkChange()]);
       final result = await const AndroidDocuments().saveAs(
         source: sourceUri!,
         sourceDigest: sourceDigest!,
@@ -3228,35 +3180,34 @@ class _ReaderScreenState extends State<ReaderScreen>
       notice('Save As failed; the source was not modified: $e');
       return false;
     } finally {
+      await _deleteStaged(stagedPath);
       if (mounted) setState(() => busy = false);
     }
   }
 
-  /// Writes the pending edit to a cache file so the provider write can stream
-  /// from disk instead of receiving a whole-document channel payload.
-  Future<String> _stageCandidate(Uint8List candidate) async {
+  /// Writes the PDF with [changes] to a cache file, which Android then streams to its new place.
+  Future<String> _stageCopy(List<PdfChange> changes) async {
     final stamp = DateTime.now().microsecondsSinceEpoch;
-    final file = File(
-      '${Directory.systemTemp.path}${Platform.pathSeparator}readora-staged-$stamp.pdf',
-    );
-    await file.writeAsBytes(candidate, flush: true);
-    return file.path;
+    final path =
+        '${Directory.systemTemp.path}${Platform.pathSeparator}readora-staged-$stamp.pdf';
+    await copyPdf(localPath!, path, changes);
+    return path;
+  }
+
+  Future<void> _deleteStaged(String? path) async {
+    if (path == null) return;
+    try {
+      await File(path).delete();
+    } on FileSystemException {
+      // The app removes leftovers when it starts.
+    }
   }
 
   Future<bool> _acceptAndroidSave(
     ({Uri uri, String name, bool persisted, String? digest}) result,
   ) async {
-    // Re-stage the saved document through the bounded stream and compare the
-    // fingerprint the host computed while writing it.
+    // Android has compared the new file with what was sent.
     final staged = await const AndroidDocuments().materialize(result.uri);
-    if (result.digest != null && result.digest != staged.digest) {
-      throw StateError('Saved PDF verification failed.');
-    }
-    if (staged.length <= _inlineInspectionLimit) {
-      await inspectPdfBytesInIsolate(
-        await _readFileBytesInIsolate(staged.path),
-      );
-    }
     final savedId = result.uri.toString();
     try {
       await database.ensureDocument(savedId, result.name);
@@ -3281,7 +3232,6 @@ class _ReaderScreenState extends State<ReaderScreen>
       name = result.name;
       bytes = null;
       localPath = staged.path;
-      stagedBytes = null;
       _pendingDestinationEdits.clear();
       _clearPendingOutlineReorg();
       _bookmarkOverrides = <String, int>{};
@@ -3398,25 +3348,12 @@ class _ReaderScreenState extends State<ReaderScreen>
       return;
     }
     setState(() => busy = true);
+    String? stagedPath;
     try {
-      final Uint8List sourceBytes;
-      if (stagedBytes != null) {
-        sourceBytes = stagedBytes!;
-      } else if (localPath != null) {
-        sourceBytes = await _readFileBytesInIsolate(localPath!);
-      } else {
-        sourceBytes = bytes!;
-      }
-      final encodedShapes = markupController.allShapes
-          .map((s) => s.encode())
-          .toList(growable: false);
-      final exported = await exportMarkupToPdfInIsolate(
-        MarkupExportRequest(
-          pdfBytes: sourceBytes,
-          encodedShapes: encodedShapes,
-        ),
-      );
-      if (!mounted) return;
+      final changes = [
+        _pendingBookmarkChange(),
+        MarkupChange([for (final s in markupController.allShapes) s.encode()]),
+      ];
       if (Platform.isWindows) {
         final folderUri = await FilePicker.pickDirectory(
           dialogTitle: 'Choose a folder to export PDF with markup',
@@ -3428,13 +3365,13 @@ class _ReaderScreenState extends State<ReaderScreen>
         }
         final saved = await const SafePdfCopy().write(
           sourcePath: localPath!,
-          expectedSourceDigest: sourceDigest!,
+          expectedFingerprint: sourceDigest!,
           directory: folderUri.toFilePath(),
-          candidate: exported,
+          changes: changes,
         );
         notice('Exported PDF with markup: ${saved.path}');
       } else if (Platform.isAndroid) {
-        final stagedPath = await _stageCandidate(exported);
+        stagedPath = await _stageCopy(changes);
         final exportName = name.toLowerCase().endsWith('.pdf')
             ? '${name.substring(0, name.length - 4)}-annotated.pdf'
             : '$name-annotated.pdf';
@@ -3453,6 +3390,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     } catch (error) {
       notice('Could not export PDF with markup: $error');
     } finally {
+      await _deleteStaged(stagedPath);
       if (mounted) setState(() => busy = false);
     }
   }
@@ -4083,36 +4021,29 @@ class _ReaderScreenState extends State<ReaderScreen>
   // ---------------------------------------------------------------------------
 
   Widget _buildViewer(BuildContext context) {
-    if (_viewerDetachedForSave) {
-      return Center(
-        child: GlassSurface(
-          tier: GlassTier.frosted,
-          borderRadius: 20,
-          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
-          child: const Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                width: 18,
-                height: 18,
-                child: CircularProgressIndicator(strokeWidth: 2),
-              ),
-              SizedBox(width: 14),
-              Text('Saving PDF safely…', style: TextStyle(fontSize: 14)),
-            ],
-          ),
-        ),
-      );
+    if (_restoringTabs) return const SizedBox.expand();
+    final builtFor = (
+      documentId,
+      revision,
+      localPath,
+      viewMode,
+      singlePage,
+      markupController.active,
+      markupController.isDrawingToolActive,
+      _canvasColor(context),
+      _readingFilters,
+    );
+    if (_viewer == null || _viewerFor != builtFor) {
+      _viewerFor = builtFor;
+      _viewer = _createViewer(context);
     }
+    return _viewer!;
+  }
 
+  Widget _createViewer(BuildContext context) {
     final viewer = RepaintBoundary(
       child: PdfViewer(
-        stagedBytes != null
-            ? PdfDocumentRefData(
-                stagedBytes!,
-                sourceName: '$name-staged-$revision',
-              )
-            : localPath != null
+        localPath != null
             ? PdfDocumentRefFile(localPath!)
             : PdfDocumentRefData(bytes!, sourceName: '$name-$revision'),
         key: ValueKey('${documentId ?? name}-$revision'),
@@ -4122,9 +4053,8 @@ class _ReaderScreenState extends State<ReaderScreen>
           backgroundColor: _canvasColor(context),
           pageDropShadow: BoxShadow(
             color: Colors.black.withValues(alpha: .16),
-            blurRadius: 18,
-            spreadRadius: 2,
-            offset: const Offset(0, 6),
+            blurRadius: 6,
+            offset: const Offset(0, 2),
           ),
           layoutStrategy: SequentialPagesLayout(fitMode: viewMode.fitMode),
           paging: singlePage ? const PdfPaging() : null,
@@ -4200,7 +4130,8 @@ class _ReaderScreenState extends State<ReaderScreen>
                 _lastOpenDurationMs = elapsed;
                 _activeSession?.count = controller.pageCount;
                 _activeSession?.openDurationMs = elapsed;
-                if (_pendingOutlineMoves.isEmpty) {
+                _savedShape = outlineShape(loaded);
+                if (_pendingOutlineSteps.isEmpty) {
                   outline = loaded;
                   _bookmarkTree = _buildBookmarkTree(loaded);
                 }
@@ -4500,7 +4431,7 @@ class _ReaderScreenState extends State<ReaderScreen>
           documentName: name,
           page: page,
           pageCount: count,
-          zoomPercent: _zoomPercent,
+          zoomPercent: _shownZoom,
           canGoBack: history.back.isNotEmpty,
           canGoForward: history.forward.isNotEmpty,
           hasStagedBookmarkEdits: hasPendingBookmarkEdits,
@@ -5216,14 +5147,13 @@ class _ReaderScreenState extends State<ReaderScreen>
       _collapseBookmarkPanelToBubble();
       return;
     }
-    if (stagedBytes == null && _pendingOutlineMoves.isEmpty) return;
+    if (_pendingOutlineSteps.isEmpty) return;
     if (!await _resolveUnsavedChanges() || !mounted) return;
-    if (mounted) {
+    if (hasPendingBookmarkEdits) {
       final previousPosition = currentDestination();
       setState(() {
         _pendingRestore = previousPosition;
         _openingViewer = true;
-        stagedBytes = null;
         _clearPendingOutlineReorg();
         revision++;
         outline = [];
@@ -5512,19 +5442,4 @@ class _PanelBox {
   final double top;
   final double width;
   final double height;
-}
-
-class _BookmarkHistoryEntry {
-  const _BookmarkHistoryEntry({
-    required this.tree,
-    required this.pendingMoves,
-    required this.pendingDestinationEdits,
-    required this.bookmarkOverrides,
-  });
-
-  final List<BookmarkMoveNode<PdfOutlineNode>> tree;
-  final List<OutlineMoveStep> pendingMoves;
-  final Map<String, ({List<int> path, int page, String title})>
-  pendingDestinationEdits;
-  final Map<String, int> bookmarkOverrides;
 }

@@ -3,9 +3,10 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf_document/pdf_document.dart';
-import 'package:readora/bookmarks/bookmark_destinations.dart';
 import 'package:readora/bookmarks/bookmark_move_engine.dart';
-import 'package:readora/bookmarks/outline_writer.dart';
+import 'package:readora/bookmarks/outline_change.dart';
+
+import 'outline_helper.dart';
 
 BookmarkMoveNode<int> _n(
   String id,
@@ -459,13 +460,9 @@ void main() {
 
       // Section 11: also embed a destination override on Section A2 (now under Chapter B)
       final secA2PostMovePath = m4.pathsById['0.1']!;
-      final savedBytes = await persistOutlineChangesInIsolate(
-        BatchOutlinePersistRequest(
-          bytes: originalBytes,
-          moves: steps,
-          destinationEdits: [(path: secA2PostMovePath, pageIndex: 7)],
-        ),
-      );
+      final savedBytes = applyOutlineSteps(originalBytes, steps, [
+        (path: secA2PostMovePath, pageIndex: 7),
+      ]);
 
       // Reopen PDF from saved bytes and verify every single node & destination!
       final reopened = PdfDocument.open(savedBytes);

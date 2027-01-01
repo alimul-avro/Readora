@@ -1,17 +1,25 @@
-# PDF Saving, Backups & Recovery
+# PDF Saving & Recovery
 
-## Three Explicit Save Operations
+A PDF may be changed by adding to its end: the new objects replace the old ones with the same number. Readora saves only that way. `buildPdfTail` in `lib/bookmarks/pdf_append.dart` applies `PdfChange`s (`OutlineChange`, `MarkupChange`) in a worker isolate and returns the bytes to add, usually a few KB. The file is memory-mapped (`mapped_file.dart`), so its size hardly matters.
 
-1. **Save (Update Current PDF · `Ctrl+S`)** — `saveInPlace()` in `lib/main.dart`:
-   - **Windows**: Materializes pending hierarchical bookmark moves (`_pendingOutlineMoves`) and post-move destination overrides (`_pendingDestinationEdits`) in a worker isolate (`persistOutlineChangesInIsolate`). Temporarily detaches `PdfViewer` (`_viewerDetachedForSave = true`) so Windows PDFium releases its OS file handle, runs `SafePdfSave.replace` (SHA-256 source check → verified temp write → reopen page count & outline snapshot verification → timestamped backup in `Readora Backups` → atomic swap with retry & automatic rollback), clears SQLite overrides, and remounts `PdfViewer` at the exact saved viewport position.
-   - **Android**: Materializes pending changes into a temp cache file and streams into the authorized SAF source URI via `AndroidDocuments.saveInPlace` (`MainActivity.writeInPlaceVerified`) when `isProviderWritable(uri)` confirms `FLAG_GRANT_WRITE_URI_PERMISSION`, `FLAG_SUPPORTS_WRITE` (for `DocumentsContract` URIs), and a non-truncating `"rw"` (`O_RDWR`) file-descriptor probe (never `"w"` which would pass `O_TRUNC`). Verifies readback SHA-256. If the provider is read-only (`READ_ONLY_PROVIDER`), marks the session read-only, preserves all pending edits, and offers one-tap **Save As…**.
-2. **Save As… (Choose Destination & Filename · `Ctrl+Shift+S`)** — `saveWindowsAs()` / `saveAndroidAs()`:
-   - Allows the user to choose both a custom filename and destination folder (`SafePdfCopy.write(..., customFileName: chosenName)` on Windows; `ACTION_CREATE_DOCUMENT` on Android), verifies the written file while leaving the original file unmodified, and switches the active reader session to the newly saved document.
-3. **Save Copy (Create New Copy Without Switching)** — `saveCopy()` / `saveAndroidCopy()`:
-   - Writes a uniquely named verified copy in the selected destination folder via `SafePdfCopy` (Windows) or `DocumentsContract.createDocument` (Android) while keeping the original document active and untouched.
+## Three Save Operations
 
-## Failure & Unsaved Change Protection
+1. **Save (`Ctrl+S`)** — `saveInPlace()` in `lib/main.dart`:
+   - **Windows**: `appendToPdf` checks that the file is the one that was opened (`fingerprint`: size, time and hash of both ends), adds the tail, flushes it, and opens the result to compare the added bytes, the page count and every bookmark. When anything is wrong, the file is cut back to its old length. The viewer keeps the file open and isn't reloaded.
+   - **Android**: the same is done to the app's cached copy first. Then `MainActivity.append` adds the same bytes to the document through an `"rw"` descriptor and reads them back, or cuts them off again. A provider that can't add to a file gets the whole file (`rewrite`), verified by SHA-256. A read-only provider (`READ_ONLY_PROVIDER`) leaves the changes pending and offers **Save As…**.
+2. **Save As… (`Ctrl+Shift+S`)** — `saveWindowsAs()` / `saveAndroidAs()`: writes a new file with the changes, leaves the original as it was and switches to the new file.
+3. **Save Copy** — `saveCopy()` / `saveAndroidCopy()`: the same, and stays with the original.
 
-- Closing a tab or exiting with unsaved bookmark edits prompts **Save / Don't save / Cancel**.
-- On any write failure (locked file, external modification, read-only provider, I/O error), pending edits are preserved in memory and SQLite, the original PDF is untouched, and an error/warning notification capsule offers **Save Copy / Save As**.
-- Open tabs and active reading positions are persisted in SQLite v5 (`workspace_tabs` + `documents`) for automatic recovery on restart.
+Encrypted and signed PDFs are refused, and so are PDFs whose bookmarks PDFium and `pdf_document` read differently (`checkEditable`).
+
+## Pending Changes
+
+Adding, renaming, deleting and moving bookmarks changes the tree on screen at once and records an `OutlineStep`. Undo and redo restore both. Changed destinations are kept in SQLite until they are saved.
+
+- Closing a tab or exiting with unsaved bookmark edits asks **Save / Don't save / Cancel**.
+- When a save fails, the changes stay pending, the PDF is as it was, and a notification offers **Save Copy / Save As**.
+- Open tabs and reading positions are kept in SQLite (`workspace_tabs` + `documents`).
+
+## Android Cache
+
+`materialize` copies a document into the cache, because PDFium needs a file. The copy is named after the document and used again while the document's fingerprint is the same. Copies of closed documents use 512 MB at most and are removed after 14 days.

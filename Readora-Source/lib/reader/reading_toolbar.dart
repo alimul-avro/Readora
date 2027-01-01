@@ -1,3 +1,5 @@
+import 'package:flutter/foundation.dart' show ValueListenable;
+
 import 'dart:async';
 import 'dart:io';
 
@@ -88,7 +90,7 @@ class UnifiedReadingToolbar extends StatelessWidget {
   final String documentName;
   final int page;
   final int pageCount;
-  final int zoomPercent;
+  final ValueListenable<int> zoomPercent;
   final bool canGoBack;
   final bool canGoForward;
   final bool hasStagedBookmarkEdits;
@@ -246,11 +248,14 @@ class UnifiedReadingToolbar extends StatelessWidget {
         onPressed: onZoomOut,
       ),
       if (!vertical && wide)
-        GlassPageChip(
-          label: '$zoomPercent%',
-          tooltip: _tip('Reset zoom', ReaderShortcutAction.resetZoom),
-          minWidth: 50,
-          onPressed: onResetZoom,
+        ValueListenableBuilder<int>(
+          valueListenable: zoomPercent,
+          builder: (_, percent, _) => GlassPageChip(
+            label: '$percent%',
+            tooltip: _tip('Reset zoom', ReaderShortcutAction.resetZoom),
+            minWidth: 50,
+            onPressed: onResetZoom,
+          ),
         ),
       GlassIconButton(
         icon: Icons.add,

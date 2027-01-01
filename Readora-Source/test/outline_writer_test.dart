@@ -3,7 +3,8 @@ import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pdf_document/pdf_document.dart';
-import 'package:readora/bookmarks/outline_writer.dart';
+
+import 'outline_helper.dart';
 
 Uint8List makePdf() {
   final buffer = StringBuffer('%PDF-1.4\n');
@@ -64,7 +65,7 @@ void main() {
     const writer = OutlineWriter();
     var bytes = writer.addRootBookmark(makePdf(), 'A', 0);
     bytes = writer.addRootBookmark(bytes, 'B', 0);
-    bytes = writer.moveWithinParent(bytes, [0], 1);
+    bytes = writer.moveItem(bytes, [0], targetIndex: 1);
     expect(
       PdfOutline.of(PdfDocument.open(bytes)).items.map((item) => item.title),
       ['B', 'A'],

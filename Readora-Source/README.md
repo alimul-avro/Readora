@@ -17,7 +17,7 @@ An offline-first, cross-platform PDF reader for **Windows 10/11** and **Android*
 - **Adobe Acrobat-Style Bookmark Reorganization & Safe Saving**
   - Custom pointer-based hierarchical drag-and-drop (before, after, nest under parent, root-level unnest, multi-selection, cut/paste, undo/redo, and a persistent Drag & Drop toggle button in the Bookmark Panel header).
   - Instant `<5 ms` *Set to Current Page* via SQLite `bookmark_overrides`.
-  - Reliable **Save** (Windows PDFium-handle-detach verified replacement with timestamped backup & rollback; Android SAF in-place write when provider grants write permission) alongside **Save As / Save a Copy**.
+  - Reliable **Save** (adds only the change to the end of the same PDF, checks it, and undoes it on failure) alongside **Save As / Save a Copy**.
 - **Built-In Mini File Explorer**
   - Floating Liquid Glass folder browser for Windows drives/Desktop/Documents/Downloads and Android SAF authorized folders with independent Back/Forward history, search filter, file sizes, and modified dates.
 - **Reading Display & Filters**
@@ -37,7 +37,7 @@ An offline-first, cross-platform PDF reader for **Windows 10/11** and **Android*
 | [ARCHITECTURE.md](ARCHITECTURE.md) | High-level system architecture and module boundaries |
 | [docs/WINDOWS_PDF_ASSOCIATION.md](docs/WINDOWS_PDF_ASSOCIATION.md) | Windows `.pdf` registration, warm-start IPC, and CLI arguments |
 | [docs/ANDROID_PDF_OPENING.md](docs/ANDROID_PDF_OPENING.md) | Android PDF intents, SAF streaming, and URI permissions |
-| [docs/SAVE_AND_RECOVERY.md](docs/SAVE_AND_RECOVERY.md) | Existing-file Save, Save As/Copy, backups, and failure recovery |
+| [docs/SAVE_AND_RECOVERY.md](docs/SAVE_AND_RECOVERY.md) | Existing-file Save, Save As/Copy, and failure recovery |
 | [docs/WORKSPACE_AND_MULTIWINDOW.md](docs/WORKSPACE_AND_MULTIWINDOW.md) | Multi-document sessions, Tab Mode, and native Windows Window Mode |
 | [docs/MINI_EXPLORER.md](docs/MINI_EXPLORER.md) | Built-in Mini Explorer architecture and SAF tree access |
 | [docs/PERFORMANCE.md](docs/PERFORMANCE.md) | Large-PDF memory controls, caching, and diagnostics |
