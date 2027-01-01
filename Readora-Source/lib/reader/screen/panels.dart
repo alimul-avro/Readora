@@ -80,7 +80,10 @@ extension _ScreenPanels on _ReaderScreenState {
   }
 
   void _setSearchVisible(bool visible) {
-    _update(() => searchVisible = visible);
+    _update(() {
+      searchVisible = visible;
+      if (!visible) _resultsShown = false;
+    });
     toolbarVisibility.setPinnedOpen(visible || markupController.active);
   }
 
@@ -91,6 +94,10 @@ extension _ScreenPanels on _ReaderScreenState {
     }
     if (_explorerVisible) {
       _update(() => _explorerVisible = false);
+      return;
+    }
+    if (_chosenMark != null) {
+      unawaited(_chooseMark(null));
       return;
     }
     if (searchVisible) {

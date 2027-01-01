@@ -51,7 +51,11 @@ extension _ScreenMarks on _ReaderScreenState {
     if (controller.isReady) controller.invalidate();
   }
 
-  Future<void> _addMarks(List<TextMark> marks) async {
+  Future<void> _addMarks(
+    List<TextMark> marks, {
+    String? message,
+    VoidCallback? onUndo,
+  }) async {
     final path = localPath;
     if (marks.isEmpty || path == null) return;
     final adding = revision;
@@ -73,10 +77,123 @@ extension _ScreenMarks on _ReaderScreenState {
     _changeMarks(() => _marks = [..._marks, ...marks]);
     _scheduleAutoSave();
     notice(
-      '${marks.first.kind.label} added.',
+      message ?? '${marks.first.kind.label} added.',
       actionLabel: 'Undo',
-      onAction: () => _removeMarks(marks),
+      onAction: onUndo ?? () => _removeMarks(marks),
     );
+  }
+
+  /// Puts [next] in the place of [old]. Undo brings a copy of [old] back.
+  Future<void> _replaceMark(TextMark old, TextMark next, String message) async {
+    _removeMarks([old]);
+    await _addMarks(
+      [next],
+      message: message,
+      onUndo: () {
+        _removeMarks([next]);
+        unawaited(_addMarks([old.changed()], message: 'Changed back.'));
+      },
+    );
+  }
+
+  /// Shows the handles and the buttons of [mark].
+  Future<void> _chooseMark(TextMark? mark) async {
+    if (mark == null) {
+      if (_chosenMark != null) _changeMarks(() => _chosenMark = null);
+      return;
+    }
+    final document = controller.document;
+    try {
+      final text = await document.pages[mark.page - 1].loadStructuredText(
+        ensureLoaded: true,
+      );
+      if (!mounted || !controller.isReady || controller.document != document) {
+        return;
+      }
+      _changeMarks(() => _chosenMark = (mark: mark, text: text));
+    } catch (_) {
+      // Without the text of the page there is nothing to hold on to.
+    }
+  }
+
+  /// What lies on a page so that its marks can be moved and changed.
+  List<Widget> _markOverlays(Rect pageRect, PdfPage page) {
+    if (localPath == null || _activeReadOnly || !controller.isReady) {
+      return const [];
+    }
+    final notes = [
+      for (final mark in _marks)
+        if (mark.kind == MarkKind.note && mark.page == page.pageNumber) mark,
+    ];
+    final chosen = _chosenMark;
+    return [
+      if (notes.isNotEmpty)
+        Positioned.fill(
+          child: NoteHandles(
+            page: page,
+            pageRect: pageRect,
+            notes: notes,
+            onMoved: (note, x, y) => unawaited(
+              _replaceMark(
+                note,
+                note.changed(rects: [(x, y - noteSize, x + noteSize, y)]),
+                'Note moved.',
+              ),
+            ),
+          ),
+        ),
+      if (chosen != null && chosen.mark.page == page.pageNumber)
+        Positioned.fill(
+          child: MarkHandles(
+            key: ValueKey((chosen.mark.name, chosen.mark.object)),
+            page: page,
+            pageRect: pageRect,
+            mark: chosen.mark,
+            text: chosen.text,
+            onChanged: (rects, text) {
+              final next = chosen.mark.changed(rects: rects, text: text);
+              unawaited(
+                _replaceMark(chosen.mark, next, '${next.kind.label} changed.'),
+              );
+              _changeMarks(() => _chosenMark = (mark: next, text: chosen.text));
+            },
+            onColor: () {
+              unawaited(_chooseMark(null));
+              unawaited(_changeMarkColor(chosen.mark));
+            },
+            onRemove: () {
+              unawaited(_chooseMark(null));
+              _removeMarks([chosen.mark]);
+            },
+            onClose: () => unawaited(_chooseMark(null)),
+          ),
+        ),
+    ];
+  }
+
+  (int, double)? _markupStyle(String tool) =>
+      switch (_prefs.markupStyles[tool]) {
+        [final int color, final num width] => (color, width.toDouble()),
+        _ => null,
+      };
+
+  /// Puts the drawings into the PDF, where every program shows them.
+  Future<void> _embedDrawings() async {
+    if (!markupController.hasShapes) {
+      notice('There are no drawings. Draw with the markup tools first.');
+      return;
+    }
+    if (!await _readyForFile()) return;
+    final shapes = markupController.allShapes;
+    final done = await _changeNow(
+      MarkupChange([for (final shape in shapes) shape.encode()]),
+      doing: 'Putting the drawings into the PDF…',
+      done: 'The drawings are in the PDF now. Show all highlights and notes to remove one.',
+      onSaved: () => markupController
+        ..setActive(false)
+        ..takeAll(),
+    );
+    if (done) await _persistMarkup();
   }
 
   void _removeMarks(List<TextMark> marks) {
@@ -124,7 +241,7 @@ extension _ScreenMarks on _ReaderScreenState {
         'Remove ${mark.kind.label.toLowerCase()}',
         () => _removeMarks([mark]),
       );
-      if (mark.kind != MarkKind.note) {
+      if (mark.kind != MarkKind.note && mark.kind != MarkKind.drawing) {
         add('Change color', () => unawaited(_changeMarkColor(mark)));
       }
     }
@@ -210,10 +327,11 @@ extension _ScreenMarks on _ReaderScreenState {
   Future<void> _editNote(TextMark note) async {
     final text = await _askNote(note.text, existing: true);
     if (text == null || text == note.text || !mounted) return;
-    _removeMarks([note]);
-    if (text.isEmpty) return;
-    final (left, _, _, top) = note.rects.first;
-    await _addMarks([_note(note.page, left, top, text)]);
+    if (text.isEmpty) {
+      _removeMarks([note]);
+      return;
+    }
+    await _replaceMark(note, note.changed(text: text), 'Note changed.');
   }
 
   /// Null when it was cancelled, and empty when the note is to be deleted.
@@ -258,75 +376,36 @@ extension _ScreenMarks on _ReaderScreenState {
         (mark.name, mark.object): mark.text,
     };
     if (!mounted) return;
-    final chosen = await showDialog<TextMark>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, setDialogState) {
-          final marks = List<TextMark>.of(_marks)
-            ..sort((a, b) => a.page.compareTo(b.page));
-          return GlassDialog(
-            title: const Text('Highlights and notes'),
-            content: marks.isEmpty
-                ? const Text(
-                    'Select text to highlight or underline it. Right-click or '
-                    'long-press a page to add a note.',
-                  )
-                : SizedBox(
-                    height: MediaQuery.sizeOf(context).height * .6,
-                    child: Material(
-                      type: MaterialType.transparency,
-                      child: ListView.builder(
-                        itemCount: marks.length,
-                        itemBuilder: (context, index) {
-                          final mark = marks[index];
-                          return ListTile(
-                            dense: true,
-                            leading: Icon(
-                              switch (mark.kind) {
-                                MarkKind.highlight =>
-                                  Icons.border_color_outlined,
-                                MarkKind.underline => Icons.format_underlined,
-                                MarkKind.note => Icons.sticky_note_2_outlined,
-                              },
-                              size: 19,
-                              color: Color(0xFF000000 | mark.color),
-                            ),
-                            title: Text(
-                              switch (texts[(mark.name, mark.object)] ??
-                                  mark.text) {
-                                '' => mark.kind.label,
-                                final text => text,
-                              },
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            subtitle: Text('Page ${mark.page}'),
-                            trailing: IconButton(
-                              icon: const Icon(Icons.delete_outline, size: 19),
-                              tooltip: 'Remove',
-                              onPressed: () {
-                                _removeMarks([mark]);
-                                setDialogState(() {});
-                              },
-                            ),
-                            onTap: () => Navigator.pop(context, mark),
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const Text('Close'),
-              ),
-            ],
-          );
-        },
-      ),
+    final chosen = await showMarksDialog(
+      context,
+      marks: () => [
+        for (final mark in _marks)
+          switch (texts[(mark.name, mark.object)]) {
+            final text? when text != mark.text => TextMark(
+              page: mark.page,
+              kind: mark.kind,
+              rects: mark.rects,
+              text: text,
+              color: mark.color,
+              name: mark.name,
+              object: mark.object,
+              stored: mark.stored,
+              shown: mark.shown,
+            ),
+            _ => mark,
+          },
+      ],
+      onRemove: (mark) => _removeMarks([mark]),
     );
     if (chosen == null || !mounted) return;
     await goTo(chosen.page);
-    if (mounted && chosen.kind == MarkKind.note) await _editNote(chosen);
+    if (!mounted) return;
+    final mark = _marks.where(chosen.isSame).firstOrNull;
+    if (mark == null) return;
+    if (mark.kind == MarkKind.note) {
+      await _editNote(mark);
+    } else if (mark.kind != MarkKind.drawing) {
+      await _chooseMark(mark);
+    }
   }
 }

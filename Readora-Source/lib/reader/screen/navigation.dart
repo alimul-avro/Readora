@@ -254,41 +254,6 @@ extension _ScreenNavigation on _ReaderScreenState {
     }
   }
 
-  void startSearch(String query) {
-    if (!controller.isReady) return;
-    if (query.trim().isEmpty) {
-      searcher.resetTextSearch();
-      return;
-    }
-    history.record(currentDestination());
-    _snapshotCurrentIntoSession();
-    searcher.startTextSearch(
-      query.trim(),
-      caseInsensitive: !_searchCaseSensitive,
-    );
-    _update(() {});
-    unawaited(_persistState());
-  }
-
-  Future<void> searchStep(bool next) async {
-    if (!searcher.hasMatches) return;
-    history.record(currentDestination());
-    _snapshotCurrentIntoSession();
-    if (next) {
-      await searcher.goToNextMatch();
-    } else {
-      await searcher.goToPrevMatch();
-    }
-    if (mounted) {
-      _update(() {
-        page = controller.pageNumber ?? page;
-        _activeSession?.page = page;
-      });
-    }
-    _snapshotCurrentIntoSession();
-    unawaited(_persistState());
-  }
-
   Future<void> _applyRotation(int nextQuarterTurns) async {
     if (!hasDocument || _saysLocked()) return;
     final normalized = ((nextQuarterTurns % 4) + 4) % 4;

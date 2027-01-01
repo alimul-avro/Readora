@@ -8,9 +8,13 @@ enum MarkupTool {
   rectangle,
   circle,
   line,
-  pen;
+  pen,
+  eraser;
 
   bool get isDrawingTool => this != none && this != select;
+
+  /// Whether it makes a shape that is kept.
+  bool get isShape => isDrawingTool && this != eraser;
 
   String get label => switch (this) {
     MarkupTool.none => 'Off',
@@ -19,6 +23,7 @@ enum MarkupTool {
     MarkupTool.circle => 'Circle',
     MarkupTool.line => 'Line',
     MarkupTool.pen => 'Pen',
+    MarkupTool.eraser => 'Eraser',
   };
 
   static MarkupTool fromName(String? value) => MarkupTool.values.firstWhere(
@@ -80,6 +85,7 @@ class MarkupShape {
     this.filled = false,
     this.opacity = MarkupPalette.defaultStrokeOpacity,
     this.points = const [],
+    this.pressures = const [],
   });
 
   final String id;
@@ -111,14 +117,18 @@ class MarkupShape {
   /// What the pen drew: x and y of each point in turn. The corners then hold all of them.
   final List<double> points;
 
+  /// How hard a stylus was pressed at each point, from 0 to 1. Empty for anything else.
+  final List<double> pressures;
+
   /// Another point of a pen that is still drawing. [points] must be a list of its own.
-  MarkupShape extended(double x, double y) {
+  MarkupShape extended(double x, double y, [double? pressure]) {
     if (_hypot(x - points[points.length - 2], y - points.last) < .6) {
       return this;
     }
     points
       ..add(x)
       ..add(y);
+    if (pressures.isNotEmpty) pressures.add(pressure ?? pressures.last);
     return copyWith(
       x1: math.min(x1, x),
       y1: math.min(y1, y),
@@ -181,6 +191,7 @@ class MarkupShape {
     bool? filled,
     double? opacity,
     List<double>? points,
+    List<double>? pressures,
   }) => MarkupShape(
     id: id ?? this.id,
     page: page ?? this.page,
@@ -194,7 +205,90 @@ class MarkupShape {
     filled: filled ?? this.filled,
     opacity: opacity ?? this.opacity,
     points: points ?? this.points,
+    pressures: pressures ?? this.pressures,
   );
+
+  /// What is left after an eraser of [radius] was at [px], [py]: this shape itself when it wasn't
+  /// touched, and the pieces of a line otherwise. Rectangles and circles go as a whole.
+  List<MarkupShape> erased(double px, double py, double radius) {
+    final reach = radius + strokeWidth / 2;
+    if (type == MarkupTool.line || type == MarkupTool.pen) {
+      final line = type == MarkupTool.line;
+      final from = line ? [x1, y1, x2, y2] : points;
+      if (px < left - reach ||
+          px > right + reach ||
+          py < top - reach ||
+          py > bottom + reach) {
+        return [this];
+      }
+      // Points close together, so that a long line can be cut anywhere.
+      final dense = <(double, double, double)>[];
+      double pressureAt(int i) => pressures.isEmpty ? 0 : pressures[i];
+      for (var i = 0; i + 1 < from.length; i += 2) {
+        final x = from[i], y = from[i + 1], pressure = pressureAt(i ~/ 2);
+        if (i > 0) {
+          final (lastX, lastY, lastPressure) = dense.last;
+          if (_distanceToSegment(px, py, lastX, lastY, x, y) <= reach) {
+            final steps = (_hypot(x - lastX, y - lastY) / (radius / 3)).ceil();
+            for (var step = 1; step < steps; step++) {
+              final t = step / steps;
+              dense.add((
+                lastX + (x - lastX) * t,
+                lastY + (y - lastY) * t,
+                lastPressure + (pressure - lastPressure) * t,
+              ));
+            }
+          }
+        }
+        dense.add((x, y, pressure));
+      }
+      final pieces = <List<(double, double, double)>>[[]];
+      for (final point in dense) {
+        if (_hypot(point.$1 - px, point.$2 - py) <= reach) {
+          if (pieces.last.isNotEmpty) pieces.add([]);
+        } else {
+          pieces.last.add(point);
+        }
+      }
+      if (pieces.length == 1 && pieces.single.length == dense.length) {
+        return [this];
+      }
+      return [
+        for (final (index, piece) in pieces.indexed)
+          if (piece.length > 1)
+            if (_piece(piece, '$id.$index', line) case final part
+                when part.isSignificant)
+              part,
+      ];
+    }
+    return hitTest(px, py, tolerance: radius) ? const [] : [this];
+  }
+
+  MarkupShape _piece(
+    List<(double, double, double)> piece,
+    String id,
+    bool line,
+  ) => line
+      ? copyWith(
+          id: id,
+          x1: piece.first.$1,
+          y1: piece.first.$2,
+          x2: piece.last.$1,
+          y2: piece.last.$2,
+        )
+      : copyWith(
+          id: id,
+          x1: piece.map((p) => p.$1).reduce(math.min),
+          y1: piece.map((p) => p.$2).reduce(math.min),
+          x2: piece.map((p) => p.$1).reduce(math.max),
+          y2: piece.map((p) => p.$2).reduce(math.max),
+          points: [
+            for (final (x, y, _) in piece) ...[x, y],
+          ],
+          pressures: pressures.isEmpty
+              ? const []
+              : [for (final (_, _, pressure) in piece) pressure],
+        );
 
   /// Geometric hit test in PDF page coordinate space.
   bool hitTest(double px, double py, {double tolerance = 8.0}) {
@@ -263,6 +357,7 @@ class MarkupShape {
 
       case MarkupTool.none:
       case MarkupTool.select:
+      case MarkupTool.eraser:
         return false;
     }
   }
@@ -299,6 +394,8 @@ class MarkupShape {
     'opacity': opacity,
     if (points.isNotEmpty)
       'points': [for (final point in points) (point * 10).roundToDouble() / 10],
+    if (pressures.isNotEmpty)
+      'pressures': [for (final p in pressures) (p * 100).roundToDouble() / 100],
   };
 
   String encode() => jsonEncode(toJson());
@@ -309,12 +406,16 @@ class MarkupShape {
       final id = map['id'] as String?;
       final page = (map['page'] as num?)?.toInt();
       final type = MarkupTool.fromName(map['type'] as String?);
-      if (id == null || page == null || page < 1 || !type.isDrawingTool) {
+      if (id == null || page == null || page < 1 || !type.isShape) {
         return null;
       }
       final points = [
         for (final point in map['points'] as List? ?? const [])
           (point as num).toDouble(),
+      ];
+      final pressures = [
+        for (final pressure in map['pressures'] as List? ?? const [])
+          (pressure as num).toDouble(),
       ];
       if (type == MarkupTool.pen &&
           (points.length < 4 || points.length.isOdd)) {
@@ -342,6 +443,7 @@ class MarkupShape {
                     MarkupPalette.defaultStrokeOpacity)
                 .clamp(0.1, 1.0),
         points: points,
+        pressures: pressures.length * 2 == points.length ? pressures : const [],
       );
     } catch (_) {
       return null;

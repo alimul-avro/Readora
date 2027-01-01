@@ -719,8 +719,10 @@ class MarkupToolBar extends StatelessWidget {
     required this.busy,
     required this.onExportPdf,
     required this.onExit,
+    this.onEmbed,
   });
 
+  final VoidCallback? onEmbed;
   final MarkupController controller;
   final bool busy;
   final VoidCallback onExportPdf;
@@ -786,6 +788,14 @@ class MarkupToolBar extends StatelessWidget {
                 iconSize: 18,
                 selected: controller.tool == MarkupTool.pen,
                 onPressed: () => controller.setTool(MarkupTool.pen),
+              ),
+              GlassIconButton(
+                icon: Icons.auto_fix_normal_outlined,
+                tooltip: 'Erase parts of drawings',
+                size: size,
+                iconSize: 18,
+                selected: controller.tool == MarkupTool.eraser,
+                onPressed: () => controller.setTool(MarkupTool.eraser),
               ),
               const GlassSeparator(),
               for (final preset in MarkupPalette.defaults)
@@ -900,6 +910,14 @@ class MarkupToolBar extends StatelessWidget {
                     ? controller.deleteSelected
                     : null,
               ),
+              if (controller.hasShapes && onEmbed != null)
+                GlassIconButton(
+                  icon: Icons.save_as_outlined,
+                  tooltip: 'Put the drawings into this PDF',
+                  size: size,
+                  iconSize: 18,
+                  onPressed: busy ? null : onEmbed,
+                ),
               if (controller.hasShapes)
                 GlassIconButton(
                   icon: Icons.ios_share_outlined,

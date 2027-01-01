@@ -110,6 +110,9 @@ class DocumentSession {
   final ReadingHistory history;
   late final MarkupController markupController;
 
+  /// What was last looked for in this PDF.
+  String search = '';
+
   int page = 1;
   int count = 0;
   int revision = 0;

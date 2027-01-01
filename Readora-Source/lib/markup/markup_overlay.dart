@@ -1,3 +1,4 @@
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
@@ -12,7 +13,7 @@ import 'markup_models.dart';
 ///   touch drag and mouse drag draw the shape directly in PDF page coordinates
 ///   without scrolling the viewer.
 /// - When `select` is active, tapping selects/deselects existing shapes.
-class MarkupPageOverlay extends StatelessWidget {
+class MarkupPageOverlay extends StatefulWidget {
   const MarkupPageOverlay({
     super.key,
     required this.page,
@@ -23,6 +24,34 @@ class MarkupPageOverlay extends StatelessWidget {
   final PdfPage page;
   final Rect pageRect;
   final MarkupController controller;
+
+  @override
+  State<MarkupPageOverlay> createState() => _MarkupPageOverlayState();
+}
+
+class _MarkupPageOverlayState extends State<MarkupPageOverlay> {
+  PdfPage get page => widget.page;
+  Rect get pageRect => widget.pageRect;
+  MarkupController get controller => widget.controller;
+
+  /// How hard the stylus is pressed now, from 0 to 1, or null for a finger or the mouse.
+  double? _pressure;
+
+  static bool _isStylus(PointerDeviceKind kind) =>
+      kind == PointerDeviceKind.stylus ||
+      kind == PointerDeviceKind.invertedStylus;
+
+  void _feel(PointerEvent event) {
+    if (!_isStylus(event.kind)) {
+      _pressure = null;
+      return;
+    }
+    controller.sawStylus();
+    final range = event.pressureMax - event.pressureMin;
+    _pressure = range > 0
+        ? ((event.pressure - event.pressureMin) / range).clamp(0.05, 1)
+        : null;
+  }
 
   Offset _toPdfCoords(Offset local) => MarkupCoordinates.renderedLocalToPdf(
     localPosition: local,
@@ -41,20 +70,44 @@ class MarkupPageOverlay extends StatelessWidget {
         : SystemMouseCursors.click;
 
     if (isDrawing) {
-      return MouseRegion(
-        cursor: cursor,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onPanStart: (details) {
-            final pt = _toPdfCoords(details.localPosition);
-            controller.beginDraft(page.pageNumber, pt.dx, pt.dy);
-          },
-          onPanUpdate: (details) {
-            final pt = _toPdfCoords(details.localPosition);
-            controller.updateDraft(pt.dx, pt.dy);
-          },
-          onPanEnd: (_) => controller.commitDraft(),
-          onPanCancel: () => controller.cancelDraft(),
+      return Listener(
+        onPointerDown: _feel,
+        onPointerMove: _feel,
+        onPointerHover: (event) {
+          if (_isStylus(event.kind)) controller.sawStylus();
+        },
+        child: MouseRegion(
+          cursor: cursor,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            // The palm lies on the page while a stylus draws.
+            supportedDevices: controller.stylusSeen
+                ? const {
+                    PointerDeviceKind.stylus,
+                    PointerDeviceKind.invertedStylus,
+                    PointerDeviceKind.mouse,
+                  }
+                : null,
+            onPanStart: (details) {
+              final pt = _toPdfCoords(details.localPosition);
+              controller.beginDraft(
+                page.pageNumber,
+                pt.dx,
+                pt.dy,
+                pressure: _pressure,
+              );
+            },
+            onPanUpdate: (details) {
+              final pt = _toPdfCoords(details.localPosition);
+              if (controller.tool == MarkupTool.eraser) {
+                controller.eraseAt(page.pageNumber, pt.dx, pt.dy);
+              } else {
+                controller.updateDraft(pt.dx, pt.dy, pressure: _pressure);
+              }
+            },
+            onPanEnd: (_) => controller.commitDraft(),
+            onPanCancel: () => controller.cancelDraft(),
+          ),
         ),
       );
     }

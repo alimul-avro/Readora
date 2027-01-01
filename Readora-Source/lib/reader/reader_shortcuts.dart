@@ -93,6 +93,8 @@ enum ReaderShortcutAction {
   importBookmarks('Import bookmarks', ShortcutGroup.bookmarks),
   exportBookmarks('Export bookmarks', ShortcutGroup.bookmarks),
   highlightColor('Highlight color', ShortcutGroup.bookmarks),
+  embedDrawings('Put the drawings into the PDF', ShortcutGroup.bookmarks),
+  eraser('Eraser', ShortcutGroup.bookmarks),
   exportMarks('Export highlights and notes', ShortcutGroup.bookmarks),
   fillForm('Fill in the form', ShortcutGroup.bookmarks),
   pen('Pen', ShortcutGroup.bookmarks),
@@ -278,6 +280,8 @@ abstract final class ReaderShortcuts {
       ReaderShortcutAction.importBookmarks,
       ReaderShortcutAction.exportBookmarks,
       ReaderShortcutAction.highlightColor,
+      ReaderShortcutAction.embedDrawings,
+      ReaderShortcutAction.eraser,
       ReaderShortcutAction.exportMarks,
       ReaderShortcutAction.fillForm,
     ])

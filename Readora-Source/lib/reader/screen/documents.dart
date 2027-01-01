@@ -433,6 +433,7 @@ extension _ScreenDocuments on _ReaderScreenState {
     _openStopwatch = Stopwatch()..start();
 
     _update(() {
+      _chosenMark = null;
       _activeSessionIndex = nextIndex;
       _workTimer?.cancel();
       _work = null;

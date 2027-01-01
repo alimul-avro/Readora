@@ -30,6 +30,7 @@ import 'bookmarks/safe_copy.dart';
 import 'core/app_lock.dart';
 import 'core/app_lock_settings.dart';
 import 'core/app_version.dart';
+import 'core/fold_text.dart';
 import 'core/preference_widgets.dart';
 import 'core/preferences.dart';
 import 'core/storage_info.dart';
@@ -40,6 +41,8 @@ import 'explorer/mini_explorer.dart';
 import 'library/covers.dart';
 import 'library/library_panel.dart';
 import 'library/library_search.dart';
+import 'markup/mark_handles.dart';
+import 'markup/marks_dialog.dart';
 import 'markup/markup_controller.dart';
 import 'markup/markup_exporter.dart';
 import 'markup/markup_models.dart';
@@ -65,6 +68,7 @@ import 'reader/merge_dialog.dart';
 import 'reader/organize_pages.dart';
 import 'reader/page_reading.dart';
 import 'reader/read_aloud.dart';
+import 'reader/search_ticks.dart';
 import 'reader/text_view.dart';
 import 'reader/page_thumbnails.dart';
 import 'reader/shortcut_settings.dart';
@@ -90,6 +94,7 @@ part 'reader/screen/documents.dart';
 part 'reader/screen/navigation.dart';
 part 'reader/screen/bookmarks.dart';
 part 'reader/screen/saving.dart';
+part 'reader/screen/search.dart';
 part 'reader/screen/marks.dart';
 part 'reader/screen/panels.dart';
 part 'reader/screen/view.dart';
@@ -409,6 +414,10 @@ class _ReaderScreenState extends State<ReaderScreen>
   ExplorerSortOrder _explorerSortOrder = const ExplorerSortOrder();
   bool _activeReadOnly = false;
   bool _searchCaseSensitive = false;
+  bool _resultsShown = false;
+
+  /// The highlight that was tapped, with the text of its page.
+  ({TextMark mark, PdfPageText text})? _chosenMark;
   Stopwatch? _openStopwatch;
   int _lastOpenDurationMs = 0;
 
@@ -447,6 +456,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   void _clearPendingOutlineReorg() {
     _stopReading();
     _form = const [];
+    _chosenMark = null;
     _bookmarkTree = const [];
     _savedTree = null;
     _marks = [];
@@ -475,7 +485,9 @@ class _ReaderScreenState extends State<ReaderScreen>
     ..addListener(_onCleanReadingChanged);
   late final MarkupController markupController = MarkupController()
     ..addListener(_onMarkupChanged)
-    ..onShapesChanged = _enqueueImmediateMarkupSave;
+    ..onShapesChanged = _enqueueImmediateMarkupSave
+    ..styleOf = _markupStyle
+    ..onStyle = _prefs.setMarkupStyle;
   Future<void> _markupSaveQueue = Future<void>.value();
   BookmarkTreeState? _savedBookmarkTreeState;
 

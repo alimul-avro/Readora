@@ -292,7 +292,9 @@ extension _ReaderTools on _ReaderScreenState {
     final pages = <int, PdfPageText?>{};
     final result = <TextMark>[];
     for (final mark in List<TextMark>.of(_marks)) {
-      if (mark.text.isNotEmpty || mark.kind == MarkKind.note) {
+      if (mark.text.isNotEmpty ||
+          mark.kind == MarkKind.note ||
+          mark.kind == MarkKind.drawing) {
         result.add(mark);
         continue;
       }
@@ -852,11 +854,7 @@ extension _ReaderTools on _ReaderScreenState {
     if (!mounted) return;
     searchInput.text = found.query;
     _setSearchVisible(true);
-    searcher.startTextSearch(
-      found.query,
-      caseInsensitive: true,
-      goToFirstMatch: false,
-    );
+    _showMatches(found.query, go: false);
   }
 
   Future<void> _showLockSettings() async {
@@ -945,6 +943,10 @@ extension _ReaderTools on _ReaderScreenState {
       action('Add note here…', ReaderShortcutAction.addNote),
       action('Highlight color…', ReaderShortcutAction.highlightColor),
       action('Draw with the pen', ReaderShortcutAction.pen),
+      action(
+        'Put the drawings into the PDF',
+        ReaderShortcutAction.embedDrawings,
+      ),
       action('Export as text…', ReaderShortcutAction.exportMarks),
       const ReaderMenuAction.heading('Bookmarks'),
       action('Make from headings…', ReaderShortcutAction.bookmarkHeadings),

@@ -23,6 +23,23 @@ class MarkupController extends ChangeNotifier {
   /// Optional callback invoked whenever the persisted shape list changes.
   VoidCallback? onShapesChanged;
 
+  /// The color and the width that were last used with a tool, and where they are remembered.
+  (int, double)? Function(String tool)? styleOf;
+  void Function(String tool, int color, double width)? onStyle;
+
+  /// Once a stylus was seen, fingers and the palm no longer draw.
+  bool get stylusSeen => _stylusSeen;
+  bool _stylusSeen = false;
+  void sawStylus() {
+    if (_stylusSeen) return;
+    _stylusSeen = true;
+    notifyListeners();
+  }
+
+  /// How wide the eraser is, from its middle to its edge.
+  static const double eraserRadius = 7;
+  bool _erasing = false;
+
   bool get active => _active;
   MarkupTool get tool => _tool;
   int get colorValue => _colorValue;
@@ -66,6 +83,12 @@ class MarkupController extends ChangeNotifier {
     if (_tool == next && _active) return;
     _tool = next;
     _draft = null;
+    if (next.isShape) {
+      if (styleOf?.call(next.name) case (final color, final width)?) {
+        _colorValue = color;
+        _strokeWidth = width;
+      }
+    }
     if (next == MarkupTool.none) {
       _active = false;
       _selectedId = null;
@@ -81,6 +104,7 @@ class MarkupController extends ChangeNotifier {
   void setColor(int argb) {
     if (_colorValue == argb) return;
     _colorValue = argb;
+    _rememberStyle();
     notifyListeners();
   }
 
@@ -91,7 +115,12 @@ class MarkupController extends ChangeNotifier {
     );
     if (_strokeWidth == clamped) return;
     _strokeWidth = clamped;
+    _rememberStyle();
     notifyListeners();
+  }
+
+  void _rememberStyle() {
+    if (_tool.isShape) onStyle?.call(_tool.name, _colorValue, _strokeWidth);
   }
 
   void setFilled(bool value) {
@@ -138,9 +167,14 @@ class MarkupController extends ChangeNotifier {
   }
 
   /// Begins an interactive shape drag preview on [page] at PDF coordinates.
-  void beginDraft(int page, double x, double y) {
+  void beginDraft(int page, double x, double y, {double? pressure}) {
     if (!_active || !_tool.isDrawingTool) return;
     _selectedId = null;
+    if (_tool == MarkupTool.eraser) {
+      _erasing = false;
+      eraseAt(page, x, y);
+      return;
+    }
     _draft = MarkupShape(
       id: _nextId(),
       page: page,
@@ -153,22 +187,59 @@ class MarkupController extends ChangeNotifier {
       strokeWidth: _strokeWidth,
       filled: _tool != MarkupTool.line && _tool != MarkupTool.pen && _filled,
       points: _tool == MarkupTool.pen ? [x, y] : const [],
+      pressures: _tool == MarkupTool.pen && pressure != null
+          ? [pressure]
+          : const [],
     );
     notifyListeners();
   }
 
+  /// Takes away what is under the eraser. One stroke of it is one step for undo.
+  void eraseAt(int page, double x, double y) {
+    final next = <MarkupShape>[];
+    var changed = false;
+    for (final shape in _shapes) {
+      if (shape.page != page) {
+        next.add(shape);
+        continue;
+      }
+      final left = shape.erased(x, y, eraserRadius);
+      changed |= left.length != 1 || !identical(left.single, shape);
+      next.addAll(left);
+    }
+    if (!changed) return;
+    if (!_erasing) _pushUndoSnapshot();
+    _erasing = true;
+    _shapes
+      ..clear()
+      ..addAll(next);
+    notifyListeners();
+  }
+
+  /// Takes all shapes away, because they are in the PDF now.
+  List<MarkupShape> takeAll() {
+    final shapes = List.of(_shapes);
+    loadShapes(const []);
+    onShapesChanged?.call();
+    return shapes;
+  }
+
   /// Updates the end point of the active drag preview.
-  void updateDraft(double x, double y) {
+  void updateDraft(double x, double y, {double? pressure}) {
     final current = _draft;
     if (current == null) return;
     _draft = current.type == MarkupTool.pen
-        ? current.extended(x, y)
+        ? current.extended(x, y, pressure)
         : current.copyWith(x2: x, y2: y);
     notifyListeners();
   }
 
   /// Commits the active drag preview if it is large enough to be intentional.
   void commitDraft() {
+    if (_erasing) {
+      _erasing = false;
+      onShapesChanged?.call();
+    }
     final current = _draft;
     if (current == null) return;
     _draft = null;
@@ -181,6 +252,7 @@ class MarkupController extends ChangeNotifier {
   }
 
   void cancelDraft() {
+    if (_erasing) commitDraft();
     if (_draft == null) return;
     _draft = null;
     notifyListeners();

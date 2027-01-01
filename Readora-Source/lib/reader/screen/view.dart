@@ -117,6 +117,13 @@ extension _ScreenView on _ReaderScreenState {
                 unawaited(_editNote(mark!));
                 return true;
               }
+              if (mark != null &&
+                  mark.kind != MarkKind.drawing &&
+                  !_activeReadOnly &&
+                  localPath != null) {
+                unawaited(_chooseMark(mark));
+                return true;
+              }
               final field = _fieldAt(details.documentPosition);
               if (field != null) {
                 unawaited(_fillForm(field.name));
@@ -138,7 +145,9 @@ extension _ScreenView on _ReaderScreenState {
                 paintPageMarkup(canvas, pageRect, pdfPage, markupController),
           ],
           pageOverlaysBuilder: (context, pageRect, pdfPage) {
-            if (!markupController.active) return const [];
+            if (!markupController.active) {
+              return _markOverlays(pageRect, pdfPage);
+            }
             return [
               Positioned.fill(
                 child: MarkupPageOverlay(
@@ -199,6 +208,7 @@ extension _ScreenView on _ReaderScreenState {
             }
             _scheduleAutoSave();
             unawaited(_rememberContent());
+            _resumeSearch();
             if (!_settled.isCompleted) _settled.complete();
             await _persistState();
           },
@@ -212,97 +222,6 @@ extension _ScreenView on _ReaderScreenState {
             }
           },
         ),
-      ),
-    );
-  }
-
-  Widget _searchOverlay(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return GlassSurface(
-      tier: GlassTier.clear,
-      borderRadius: 20,
-      padding: const EdgeInsets.fromLTRB(12, 5, 5, 5),
-      child: Row(
-        children: [
-          Icon(Icons.search, size: 18, color: scheme.onSurfaceVariant),
-          const SizedBox(width: 8),
-          Expanded(
-            child: TextField(
-              controller: searchInput,
-              autofocus: true,
-              textInputAction: TextInputAction.search,
-              onSubmitted: startSearch,
-              decoration: const InputDecoration(
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                isDense: true,
-                hintText: 'Search this document',
-              ),
-            ),
-          ),
-          Tooltip(
-            message: _searchCaseSensitive
-                ? 'Case-sensitive search (On)'
-                : 'Case-sensitive search (Off)',
-            child: InkWell(
-              onTap: () {
-                _update(() => _searchCaseSensitive = !_searchCaseSensitive);
-                if (searchInput.text.trim().isNotEmpty) {
-                  startSearch(searchInput.text);
-                }
-              },
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                decoration: BoxDecoration(
-                  color: _searchCaseSensitive
-                      ? scheme.primary.withValues(alpha: 0.18)
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                child: Text(
-                  'Aa',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: _searchCaseSensitive
-                        ? scheme.primary
-                        : scheme.onSurfaceVariant,
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6),
-            child: Text(
-              searcher.isSearching ? '…' : '${searcher.matches.length}',
-              style: TextStyle(fontSize: 12, color: scheme.onSurfaceVariant),
-            ),
-          ),
-          GlassIconButton(
-            icon: Icons.keyboard_arrow_up,
-            tooltip: 'Previous match',
-            size: 34,
-            iconSize: 18,
-            onPressed: searcher.hasMatches ? () => searchStep(false) : null,
-          ),
-          GlassIconButton(
-            icon: Icons.keyboard_arrow_down,
-            tooltip: 'Next match',
-            size: 34,
-            iconSize: 18,
-            onPressed: searcher.hasMatches ? () => searchStep(true) : null,
-          ),
-          GlassIconButton(
-            icon: Icons.close,
-            tooltip: 'Close search (Esc)',
-            size: 34,
-            iconSize: 18,
-            onPressed: () => _setSearchVisible(false),
-          ),
-        ],
       ),
     );
   }
@@ -1081,6 +1000,9 @@ extension _ScreenView on _ReaderScreenState {
                       busy: busy,
                       onExportPdf: () => unawaited(exportMarkupPdf()),
                       onExit: () => markupController.setActive(false),
+                      onEmbed: _activeReadOnly || localPath == null
+                          ? null
+                          : () => unawaited(_embedDrawings()),
                     ),
                   ),
                 ),
@@ -1124,6 +1046,15 @@ extension _ScreenView on _ReaderScreenState {
             // (NOT shown in Android clean-reading mode).
             if (!inCleanReading && !toolbarVisibility.visible && !searchVisible)
               buildRevealTarget(),
+
+            if (!inCleanReading && searchVisible && searcher.matches.isNotEmpty)
+              Positioned(
+                right: 0,
+                top: safePadding.top + 70,
+                bottom: safePadding.bottom + 70,
+                width: 14,
+                child: _searchTicks(context),
+              ),
 
             // Floating Liquid Glass search pill overlay.
             if (!inCleanReading && searchVisible)
@@ -1427,6 +1358,13 @@ extension _ScreenView on _ReaderScreenState {
         unawaited(_exportBookmarks());
       case ReaderShortcutAction.highlightColor:
         unawaited(_chooseHighlightColor());
+      case ReaderShortcutAction.embedDrawings:
+        unawaited(_embedDrawings());
+      case ReaderShortcutAction.eraser:
+        if (!hasDocument) return KeyEventResult.ignored;
+        markupController
+          ..setActive(true)
+          ..setTool(MarkupTool.eraser);
       case ReaderShortcutAction.exportMarks:
         unawaited(_exportMarks());
       case ReaderShortcutAction.fillForm:

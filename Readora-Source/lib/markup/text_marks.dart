@@ -13,7 +13,8 @@ import '../bookmarks/pdf_append.dart';
 enum MarkKind {
   highlight('Highlight', 'Highlight', 0xFFD100),
   underline('Underline', 'Underline', 0x10A010),
-  note('Note', 'Text', 0xFFD100);
+  note('Note', 'Text', 0xFFD100),
+  drawing('Drawing', 'Ink', 0xD02020);
 
   const MarkKind(this.label, this.subtype, this.color);
 
@@ -24,6 +25,11 @@ enum MarkKind {
 
   /// Its usual colour.
   final int color;
+
+  static MarkKind? ofSubtype(String? subtype) => switch (subtype) {
+    'Square' || 'Circle' || 'Line' || 'PolyLine' || 'Polygon' => drawing,
+    _ => values.where((kind) => kind.subtype == subtype).firstOrNull,
+  };
 }
 
 /// Colours for highlights that leave black text readable.
@@ -78,6 +84,23 @@ class TextMark {
       name != null && name == other.name ||
       object != null && object == other.object;
 
+  /// A copy that isn't in the PDF yet.
+  TextMark changed({List<MarkRect>? rects, String? text, int? color}) =>
+      TextMark(
+        page: page,
+        kind: kind,
+        rects: rects ?? this.rects,
+        text: text ?? this.text,
+        color: color ?? this.color,
+        name: newName(),
+      );
+
+  /// When it was made, or 0 when another program made it.
+  int get made => switch (name?.split('-')) {
+    ['readora', final time, _] => int.tryParse(time) ?? 0,
+    _ => 0,
+  };
+
   static int _last = 0;
   static String newName() =>
       'readora-${DateTime.now().microsecondsSinceEpoch}-${_last++}';
@@ -94,6 +117,7 @@ String marksToText(String title, Iterable<TextMark> marks) {
   final lines = [title];
   var page = 0;
   for (final mark in sorted) {
+    if (mark.kind == MarkKind.drawing) continue;
     if (mark.page != page) {
       page = mark.page;
       lines.addAll(['', 'Page $page']);
@@ -193,6 +217,9 @@ class MarksChange extends PdfChange {
             color: mark.color,
             name: mark.name,
           );
+        case MarkKind.drawing:
+          // MarkupChange adds these.
+          throw UnsupportedError('A drawing cannot be added as a mark.');
       }
     }
   }
@@ -215,15 +242,13 @@ Future<PdfContent> readContent(String path, {String password = ''}) =>
           final page = document.page(i);
           if (!page.dict.containsKey('Annots')) continue;
           for (final annotation in page.annotations) {
-            final kind = MarkKind.values
-                .where((kind) => kind.subtype == annotation.subtype)
-                .firstOrNull;
+            final kind = MarkKind.ofSubtype(annotation.subtype);
             final object = document.cos
                 .referenceTo(annotation.dict)
                 ?.objectNumber;
             if (kind == null || object == null) continue;
             final box = page.cropBox;
-            final lines = kind == MarkKind.note
+            final lines = kind == MarkKind.note || kind == MarkKind.drawing
                 ? const <doc.PdfRect>[]
                 : _quads(document, annotation.dict['QuadPoints']);
             marks.add(
@@ -345,6 +370,8 @@ void paintMarks(
         bottom,
       ).toRectInDocument(page: page, pageRect: pageRect);
       switch (mark.kind) {
+        case MarkKind.drawing:
+          break;
         case MarkKind.highlight:
           canvas.drawRect(
             rect,

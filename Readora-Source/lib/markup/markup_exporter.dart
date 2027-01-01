@@ -75,9 +75,11 @@ class MarkupChange extends PdfChange {
             strokeWidth: shape.strokeWidth,
             opacity: shape.opacity,
             name: shape.id,
+            pressures: shape.pressures.isEmpty ? null : [shape.pressures],
           );
         case MarkupTool.none:
         case MarkupTool.select:
+        case MarkupTool.eraser:
           break;
       }
     }

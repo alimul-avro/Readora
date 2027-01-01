@@ -1,6 +1,8 @@
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
+import 'package:pdf_document/pdf_document.dart'
+    show pdfInkCurveControls, pdfInkStrokeWidth;
 import 'package:pdfrx/pdfrx.dart';
 
 import 'markup_controller.dart';
@@ -112,24 +114,14 @@ void _paintShape(
     case MarkupTool.line:
       canvas.drawLine(p1, p2, strokePaint);
     case MarkupTool.pen:
-      final path = Path();
-      for (var i = 0; i + 1 < shape.points.length; i += 2) {
-        final point = MarkupCoordinates.pdfToCanvas(
-          pdfX: shape.points[i],
-          pdfY: shape.points[i + 1],
-          pageRect: pageRect,
-          pdfWidth: pdfWidth,
-          pdfHeight: pdfHeight,
-        );
-        if (i == 0) {
-          path.moveTo(point.dx, point.dy);
-        } else {
-          path.lineTo(point.dx, point.dy);
-        }
-      }
-      canvas.drawPath(path, strokePaint);
+      canvas.save();
+      canvas.translate(pageRect.left, pageRect.top);
+      canvas.scale(pageRect.width / pdfWidth, pageRect.height / pdfHeight);
+      _paintInk(canvas, shape, strokePaint, 1 / strokeScale);
+      canvas.restore();
     case MarkupTool.none:
     case MarkupTool.select:
+    case MarkupTool.eraser:
       return;
   }
 
@@ -159,4 +151,62 @@ void _paintShape(
       canvas.drawCircle(corner, 4.0, handleBorder);
     }
   }
+}
+
+typedef _Curve = (
+  List<(double, double)> points,
+  List<((double, double), (double, double))> controls,
+);
+
+/// The smooth curve of each pen line, which takes a moment to find.
+final Expando<_Curve> _curves = Expando();
+
+/// Draws a pen line as the PDF will show it: smooth, and wider where the stylus was pressed.
+void _paintInk(Canvas canvas, MarkupShape shape, Paint paint, double thinnest) {
+  final (points, controls) = _curves[shape] ??= () {
+    final points = [
+      for (var i = 0; i + 1 < shape.points.length; i += 2)
+        (shape.points[i], shape.points[i + 1]),
+    ];
+    return (points, pdfInkCurveControls(points));
+  }();
+  if (points.isEmpty) return;
+  void curve(Path path, int i) {
+    final ((x1, y1), (x2, y2)) = controls[i];
+    path.cubicTo(x1, y1, x2, y2, points[i + 1].$1, points[i + 1].$2);
+  }
+
+  paint.strokeWidth = math.max(thinnest, shape.strokeWidth);
+  if (shape.pressures.length != points.length) {
+    final path = Path()..moveTo(points.first.$1, points.first.$2);
+    for (var i = 0; i < controls.length; i++) {
+      curve(path, i);
+    }
+    canvas.drawPath(path, paint);
+    return;
+  }
+  // The pieces overlap, so they are faded together.
+  canvas.saveLayer(
+    Rect.fromLTRB(
+      shape.left,
+      shape.top,
+      shape.right,
+      shape.bottom,
+    ).inflate(shape.strokeWidth * 2 + 2),
+    Paint()..color = Color.fromRGBO(0, 0, 0, paint.color.a),
+  );
+  paint.color = paint.color.withValues(alpha: 1);
+  for (var i = 0; i < controls.length; i++) {
+    paint.strokeWidth = math.max(
+      thinnest,
+      pdfInkStrokeWidth(
+        shape.strokeWidth,
+        (shape.pressures[i] + shape.pressures[i + 1]) / 2,
+      ),
+    );
+    final path = Path()..moveTo(points[i].$1, points[i].$2);
+    curve(path, i);
+    canvas.drawPath(path, paint);
+  }
+  canvas.restore();
 }

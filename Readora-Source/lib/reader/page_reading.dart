@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:pdfrx/pdfrx.dart' show PdfPageText;
 
 import '../bookmarks/bookmark_move_engine.dart';
+import '../core/fold_text.dart';
 import '../markup/text_marks.dart' show MarkRect;
 
 /// A paragraph of a page, without the line breaks that only fit the page.
@@ -236,27 +237,19 @@ class ReadingPace {
 /// A place where a text was found, with the words around it.
 typedef TextHit = ({int start, String before, String match, String after});
 
-/// Finds [query] in [text]. Case and line breaks don't matter.
-List<TextHit> findText(String text, String query, {int most = 20}) {
-  final words = query.trim().split(RegExp(r'\s+')).where((w) => w.isNotEmpty);
-  if (words.isEmpty) return [];
-  final pattern = RegExp(
-    words.map(RegExp.escape).join(r'\s+'),
-    caseSensitive: false,
-    unicode: true,
-  );
+/// Finds [query] in [text]. Case, accents and line breaks don't matter.
+List<TextHit> findText(String text, String query, {int most = 20}) => [
+  for (final match in SearchPattern(query).allMatches(text).take(most))
+    textAround(text, match.start, match.end),
+];
+
+/// What is between [start] and [end], with the words around it.
+TextHit textAround(String text, int start, int end) {
   String clean(String part) => part.replaceAll(RegExp(r'\s+'), ' ');
-  return [
-    for (final match in pattern.allMatches(text).take(most))
-      (
-        start: match.start,
-        before: clean(
-          text.substring(math.max(0, match.start - 40), match.start),
-        ),
-        match: clean(match[0]!),
-        after: clean(
-          text.substring(match.end, math.min(text.length, match.end + 60)),
-        ),
-      ),
-  ];
+  return (
+    start: start,
+    before: clean(text.substring(math.max(0, start - 40), start)),
+    match: clean(text.substring(start, end)),
+    after: clean(text.substring(end, math.min(text.length, end + 60))),
+  );
 }
