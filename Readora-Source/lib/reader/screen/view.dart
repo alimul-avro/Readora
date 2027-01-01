@@ -30,9 +30,14 @@ extension _ScreenView on _ReaderScreenState {
       _viewerFor = builtFor;
       _viewer = _createViewer(context);
     }
-    return FilterLayer(
-      filter: _readingFilters.buildColorFilter(),
-      child: _viewer,
+    return Semantics(
+      container: true,
+      label: 'Page $page of $count',
+      value: _spokenPage,
+      child: FilterLayer(
+        filter: _readingFilters.buildColorFilter(),
+        child: _viewer,
+      ),
     );
   }
 
@@ -209,6 +214,7 @@ extension _ScreenView on _ReaderScreenState {
             _scheduleAutoSave();
             unawaited(_rememberContent());
             _resumeSearch();
+            unawaited(_describePage(page));
             if (!_settled.isCompleted) _settled.complete();
             await _persistState();
           },
@@ -318,6 +324,7 @@ extension _ScreenView on _ReaderScreenState {
         final toolbarBubbleVisible =
             toolbarVisible && layout.toolbarCollapsedToBubble && !searchVisible;
         final bookmarkOpen = !inCleanReading && panelVisible && box != null;
+        final beside = bookmarkOpen && _panelBeside(constraints, wide);
         final bookmarkBubbleVisible = !inCleanReading && !panelVisible;
 
         final currentPageBookmarked =
@@ -477,7 +484,12 @@ extension _ScreenView on _ReaderScreenState {
           explorerVisible: _explorerVisible,
           filterActive: !_readingFilters.isDefault,
           readOnly: _activeReadOnly,
-          tools: _tools(),
+          tools: _favoriteTools(),
+          hidden: _prefs.hiddenTools,
+          onAllTools: () {
+            toolbarVisibility.onToolbarInteraction();
+            unawaited(_showAllTools());
+          },
           onToggleExplorer: () {
             toolbarVisibility.onToolbarInteraction();
             _update(() => _explorerVisible = !_explorerVisible);
@@ -542,7 +554,7 @@ extension _ScreenView on _ReaderScreenState {
             ignoring: !toolbarExpanded,
             child: AnimatedOpacity(
               opacity: toolbarExpanded ? 1 : 0,
-              duration: GlassTokens.reveal,
+              duration: _calmly(GlassTokens.reveal),
               curve: Curves.easeOut,
               child: wrapped,
             ),
@@ -775,6 +787,7 @@ extension _ScreenView on _ReaderScreenState {
           children: [
             // Rotates ONLY the PDF display; application chrome stays upright.
             Positioned.fill(
+              left: beside ? box.left + box.width + GlassTokens.margin : 0,
               child: RotatedBox(
                 quarterTurns: rotationQuarterTurns,
                 child: _buildViewer(context),
@@ -830,7 +843,7 @@ extension _ScreenView on _ReaderScreenState {
                 ),
 
             // Outside-click dismissal barrier when floating bookmark panel is open.
-            if (bookmarkOpen)
+            if (bookmarkOpen && !beside)
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.translucent,
@@ -1276,6 +1289,12 @@ extension _ScreenView on _ReaderScreenState {
         }
       case ReaderShortcutAction.openSettings:
         unawaited(showSettings());
+      case ReaderShortcutAction.allTools:
+        unawaited(_showAllTools());
+      case ReaderShortcutAction.backup:
+        unawaited(_showBackup());
+      case ReaderShortcutAction.toolbarButtons:
+        unawaited(showToolbarButtons(context));
       case ReaderShortcutAction.openShortcuts:
         unawaited(_showShortcuts());
       case ReaderShortcutAction.toggleExplorer:
@@ -1437,6 +1456,8 @@ extension _ScreenView on _ReaderScreenState {
                 onTogglePin: togglePin,
                 onRemove: removeFromLibrary,
                 onRelink: relinkFromLibrary,
+                onRemoveAll: _removeAll,
+                onPinAll: _pinAll,
                 onOpenPicker: open,
                 onSearchInside: () => unawaited(_searchLibrary()),
                 covers: _covers,

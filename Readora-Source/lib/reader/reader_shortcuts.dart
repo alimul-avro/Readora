@@ -25,6 +25,13 @@ enum ReaderShortcutAction {
   previousTab('Previous tab', ShortcutGroup.files),
   toggleExplorer('Mini Explorer', ShortcutGroup.files, allowInLibrary: true),
   openSettings('Settings', ShortcutGroup.files, allowInLibrary: true),
+  allTools('All tools', ShortcutGroup.files, allowInLibrary: true),
+  backup(
+    'Back up or restore settings and places',
+    ShortcutGroup.files,
+    allowInLibrary: true,
+  ),
+  toolbarButtons('Toolbar buttons', ShortcutGroup.view),
   openShortcuts(
     'Keyboard shortcuts',
     ShortcutGroup.files,
@@ -259,6 +266,9 @@ abstract final class ReaderShortcuts {
     ReaderShortcutAction.openSettings: [
       KeyCombo(LogicalKeyboardKey.comma, control: true),
     ],
+    ReaderShortcutAction.allTools: [
+      KeyCombo(LogicalKeyboardKey.keyK, control: true),
+    ],
     ReaderShortcutAction.openShortcuts: [KeyCombo(LogicalKeyboardKey.f1)],
     ReaderShortcutAction.searchLibrary: [
       KeyCombo(LogicalKeyboardKey.keyF, control: true, shift: true),
@@ -268,6 +278,8 @@ abstract final class ReaderShortcuts {
     ],
     // These have no key until the user gives them one.
     for (final action in const [
+      ReaderShortcutAction.backup,
+      ReaderShortcutAction.toolbarButtons,
       ReaderShortcutAction.password,
       ReaderShortcutAction.mergePdfs,
       ReaderShortcutAction.splitPdf,

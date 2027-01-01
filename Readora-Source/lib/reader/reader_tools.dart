@@ -783,7 +783,30 @@ extension _ReaderTools on _ReaderScreenState {
   int? _pageOfBookmark(BookmarkNode node) =>
       _bookmarkOverrides[node.id] ?? node.payload.dest?.pageNumber;
 
+  /// Gives a screen reader the text of the page. Without one this does nothing.
+  Future<void> _describePage(int number) async {
+    if (!SemanticsBinding.instance.semanticsEnabled || !controller.isReady) {
+      return;
+    }
+    final document = controller.document;
+    try {
+      final text = await document.pages[number - 1].loadStructuredText(
+        ensureLoaded: true,
+      );
+      if (!mounted || page != number || controller.document != document) return;
+      final plain = text.fullText.trim();
+      _update(
+        () => _spokenPage = plain.length > 6000
+            ? plain.substring(0, 6000)
+            : plain,
+      );
+    } catch (_) {
+      if (mounted) _update(() => _spokenPage = '');
+    }
+  }
+
   void _pageTurned(int from, int to) {
+    unawaited(_describePage(to));
     final time = _pageWatch.elapsed;
     _pageWatch
       ..reset()
@@ -900,7 +923,10 @@ extension _ReaderTools on _ReaderScreenState {
       bool? checked,
     }) => ReaderMenuAction(
       label,
-      () => _perform(shortcut),
+      () {
+        _prefs.countTool(shortcut.name);
+        _perform(shortcut);
+      },
       checked: checked,
       shortcut: shortcut,
     );
@@ -973,5 +999,106 @@ extension _ReaderTools on _ReaderScreenState {
       action('Search inside all PDFs…', ReaderShortcutAction.searchLibrary),
       action('Lock Readora', ReaderShortcutAction.lockApp),
     ];
+  }
+
+  /// Everything, also what has a button or only a key.
+  List<ReaderMenuAction> _allTools() {
+    final tools = [
+      for (final tool in _tools())
+        if (hasDocument || (tool.shortcut?.allowInLibrary ?? false)) tool,
+    ];
+    final listed = {for (final tool in tools) tool.shortcut};
+    // These need something that is selected, or close this list.
+    const without = {
+      ReaderShortcutAction.escape,
+      ReaderShortcutAction.allTools,
+      ReaderShortcutAction.cutBookmark,
+      ReaderShortcutAction.pasteBookmark,
+      ReaderShortcutAction.deleteSelectedMarkup,
+      ReaderShortcutAction.highlight,
+      ReaderShortcutAction.underline,
+      ReaderShortcutAction.nextMatch,
+      ReaderShortcutAction.previousMatch,
+    };
+    return [
+      ...tools,
+      for (final group in ShortcutGroup.values) ...[
+        ReaderMenuAction.heading(group.label),
+        for (final shortcut in ReaderShortcutAction.values)
+          if (shortcut.group == group &&
+              !listed.contains(shortcut) &&
+              !without.contains(shortcut) &&
+              (hasDocument || shortcut.allowInLibrary))
+            ReaderMenuAction(shortcut.label, () {
+              _prefs.countTool(shortcut.name);
+              _perform(shortcut);
+            }, shortcut: shortcut),
+      ],
+      if (hasDocument) ...[
+        const ReaderMenuAction.heading('Toolbar'),
+        for (final (dock, label) in const [
+          (ToolbarDock.top, 'Toolbar at the top'),
+          (ToolbarDock.bottom, 'Toolbar at the bottom'),
+          (ToolbarDock.left, 'Toolbar on the left'),
+          (ToolbarDock.right, 'Toolbar on the right'),
+          (ToolbarDock.floating, 'Floating toolbar'),
+        ])
+          ReaderMenuAction(
+            label,
+            () => unawaited(_setLayout(layout.copyWith(toolbarDock: dock))),
+            checked: layout.toolbarDock == dock,
+          ),
+        ReaderMenuAction(
+          'Hide the toolbar when it is not used…',
+          () => unawaited(_showAutoHideSettingsDialog()),
+          checked: toolbarVisibility.autoHideEnabled,
+        ),
+        ReaderMenuAction(
+          'Hide the bookmarks when they are not used…',
+          () => unawaited(_showBookmarkAutoHideSettingsDialog()),
+          checked: bookmarkAutoHide.autoHideEnabled,
+        ),
+        ReaderMenuAction(
+          'Reduce transparency',
+          () => unawaited(
+            _setGlass(
+              glassMode == GlassMode.blur ? GlassMode.solid : GlassMode.blur,
+            ),
+          ),
+          checked: glassMode == GlassMode.solid,
+        ),
+      ],
+    ];
+  }
+
+  /// The tools for the short menu: those used most, and some good ones in the beginning.
+  List<ReaderMenuAction> _favoriteTools() {
+    final use = _prefs.toolUse;
+    final tools = {
+      for (final tool in _tools())
+        if (tool.shortcut case final shortcut?) shortcut: tool,
+    };
+    final used = [
+      for (final shortcut in tools.keys)
+        if ((use[shortcut.name] ?? 0) > 0) shortcut,
+    ]..sort((a, b) => use[b.name]!.compareTo(use[a.name]!));
+    return {
+      ...used.take(6),
+      ReaderShortcutAction.showMarks,
+      ReaderShortcutAction.addNote,
+      ReaderShortcutAction.toggleTwoPages,
+      ReaderShortcutAction.showThumbnails,
+      ReaderShortcutAction.readAloud,
+      ReaderShortcutAction.organizePages,
+    }.take(6).map((shortcut) => tools[shortcut]!).toList();
+  }
+
+  Future<void> _showAllTools() async {
+    toolbarVisibility.setDialogOpen(true);
+    try {
+      await showAllTools(context, _allTools(), keys: !Platform.isAndroid);
+    } finally {
+      toolbarVisibility.setDialogOpen(false);
+    }
   }
 }

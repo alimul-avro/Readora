@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart';
 
 import '../navigation/reading_history.dart';
@@ -401,6 +403,124 @@ class ReaderDatabase extends GeneratedDatabase {
       ]);
       await customStatement('DELETE FROM documents WHERE id=?', [id]);
     });
+  }
+
+  static const _tables = {
+    'documents': 'id',
+    'annotations': 'document_id',
+    'bookmark_overrides': 'document_id',
+  };
+
+  Future<List<Map<String, Object?>>> _rows(
+    String from, [
+    List<Object?> values = const [],
+  ]) async => [
+    for (final row in await customSelect(
+      'SELECT * FROM $from',
+      variables: [for (final value in values) Variable(value)],
+    ).get())
+      row.data,
+  ];
+
+  /// Puts rows into [table]. What isn't a column of it is left out.
+  Future<void> _insert(String table, Iterable<Object?> rows) async {
+    final columns = {
+      for (final row in await customSelect('PRAGMA table_info($table)').get())
+        row.read<String>('name'),
+    };
+    for (final row in rows) {
+      if (row is! Map) throw const FormatException('Not a row.');
+      final names = columns.where(row.containsKey).toList();
+      if (names.isEmpty) continue;
+      await customStatement(
+        'INSERT OR REPLACE INTO $table(${names.join(',')}) VALUES(${names.map((_) => '?').join(',')})',
+        [
+          for (final name in names)
+            switch (row[name]) {
+              final String value => value,
+              final num value => value,
+              null => null,
+              _ => throw const FormatException('Not a value.'),
+            },
+        ],
+      );
+    }
+  }
+
+  /// Removes a document and returns all that was known about it, for [putBack].
+  Future<Map<String, List<Map<String, Object?>>>> takeOut(String id) async {
+    final kept = {
+      for (final MapEntry(:key, :value) in _tables.entries)
+        key: await _rows('$key WHERE $value=?', [id]),
+      'settings': await _rows('settings WHERE key IN (?,?)', [
+        'view:$id',
+        'work:$id',
+      ]),
+    };
+    await removeDocument(id);
+    return kept;
+  }
+
+  Future<void> putBack(Map<String, List<Map<String, Object?>>> kept) =>
+      transaction(() async {
+        for (final MapEntry(:key, :value) in kept.entries) {
+          await _insert(key, value);
+        }
+      });
+
+  /// The lock belongs to this device, and unsaved work to the file as it is now.
+  static bool _staysHere(Object? key) =>
+      '$key'.startsWith('app_lock') || '$key'.startsWith('work:');
+
+  /// Settings, reading places, bubbles and drawings, as text that [restoreBackup] reads.
+  Future<String> backup() async => jsonEncode({
+    'readora_backup': 1,
+    for (final table in _tables.keys) table: await _rows(table),
+    'panel_preferences': await _rows('panel_preferences'),
+    'settings': [
+      for (final row in await _rows('settings'))
+        if (!_staysHere(row['key'])) row,
+    ],
+  });
+
+  /// Takes what [backup] wrote. Places that are newer here stay. Returns the number of PDFs.
+  Future<int> restoreBackup(String text) async {
+    final all = jsonDecode(text);
+    if (all is! Map || all['readora_backup'] != 1) {
+      throw const FormatException('This is not a backup of Readora.');
+    }
+    List<Object?> list(String name) =>
+        all[name] is List ? all[name] as List : const [];
+    final here = {
+      for (final row in await _rows('documents')) row['id']: row['last_opened'],
+    };
+    final documents = [
+      for (final row in list('documents'))
+        if (row is Map && row['id'] is String && row['last_opened'] is int)
+          if (((here[row['id']] as int?) ?? -1) < (row['last_opened'] as int))
+            row,
+    ];
+    final ids = {for (final row in documents) row['id']};
+    await transaction(() async {
+      await _insert('documents', documents);
+      for (final table in ['annotations', 'bookmark_overrides']) {
+        for (final id in ids) {
+          await customStatement('DELETE FROM $table WHERE document_id=?', [id]);
+        }
+        await _insert(
+          table,
+          list(table)
+              .where((row) => row is Map && ids.contains(row['document_id'])),
+        );
+      }
+      await _insert('panel_preferences', list('panel_preferences'));
+      await _insert(
+        'settings',
+        list('settings').where((row) => row is Map && !_staysHere(row['key'])),
+      );
+    });
+    _settings = null;
+    return documents.length;
   }
 
   Future<void> setPinned(String id, bool pinned) => customStatement(

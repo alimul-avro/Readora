@@ -194,32 +194,47 @@ extension _ScreenDocuments on _ReaderScreenState {
   }
 
   Future<void> refreshLibrary() async {
-    if (mounted) _update(() => libraryLoading = true);
     try {
       final rows = await database.recentDocuments();
-      final checked = await Future.wait(
-        rows.map((row) async {
-          final id = row['id'] as String? ?? '';
-          final uri = Uri.tryParse(id);
-          var missing = row['missing'] == 1;
-          if (uri != null && uri.scheme == 'file') {
-            missing = !await File(uri.toFilePath()).exists();
-            if (missing != (row['missing'] == 1)) {
-              unawaited(database.setMissing(id, missing));
-            }
-          }
-          return {...row, 'missing': missing ? 1 : 0};
-        }),
-      );
-      if (mounted) {
-        _update(() {
-          libraryRows = checked;
-          libraryLoading = false;
-        });
-      }
+      if (!mounted) return;
+      _update(() {
+        libraryRows = rows;
+        libraryLoading = false;
+      });
+      await _findMissing(rows);
     } catch (_) {
       if (mounted) _update(() => libraryLoading = false);
     }
+  }
+
+  /// Looks which files are still there, after the list is on screen.
+  Future<void> _findMissing(List<Map<String, Object?>> rows) async {
+    final changed = <Object?, int>{};
+    for (var i = 0; i < rows.length; i += 24) {
+      await Future.wait([
+        for (final row in rows.skip(i).take(24))
+          () async {
+            final id = row['id'] as String? ?? '';
+            final uri = Uri.tryParse(id);
+            if (uri == null || uri.scheme != 'file') return;
+            final missing = !await File(uri.toFilePath()).exists();
+            if (missing == (row['missing'] == 1)) return;
+            changed[id] = missing ? 1 : 0;
+            await database.setMissing(id, missing);
+          }(),
+      ]);
+      if (!mounted) return;
+    }
+    if (changed.isEmpty) return;
+    _update(
+      () => libraryRows = [
+        for (final row in libraryRows)
+          switch (changed[row['id']]) {
+            final missing? => {...row, 'missing': missing},
+            null => row,
+          },
+      ],
+    );
   }
 
   Future<void> open() async {
@@ -914,43 +929,65 @@ extension _ScreenDocuments on _ReaderScreenState {
 
   Future<void> togglePin(String id) async {
     final row = libraryRows.where((r) => r['id'] == id).firstOrNull;
+    await _pinAll([id], row?['pinned'] != 1);
+  }
+
+  Future<void> _pinAll(List<String> ids, bool pinned) async {
     try {
-      await database.setPinned(id, row?['pinned'] != 1);
-      await refreshLibrary();
+      for (final id in ids) {
+        await database.setPinned(id, pinned);
+      }
+      if (!mounted) return;
+      _update(
+        () => libraryRows = [
+          for (final row in libraryRows)
+            ids.contains(row['id']) ? {...row, 'pinned': pinned ? 1 : 0} : row,
+        ],
+      );
     } catch (error) {
       notice('The pin could not be updated: $error');
     }
   }
 
-  Future<void> removeFromLibrary(String id) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (context) => GlassDialog(
-        title: const Text('Remove from library?'),
-        content: const Text(
-          'Reading progress, bookmarks, and markup metadata for this PDF will be removed from Readora. The PDF file itself is not deleted.',
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('Remove'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true) return;
+  Future<void> removeFromLibrary(String id) => _removeAll([id]);
+
+  /// Takes PDFs out of the library. The files stay, and Undo brings all back.
+  Future<void> _removeAll(List<String> ids) async {
+    final kept = <Map<String, List<Map<String, Object?>>>>[];
     try {
-      await database.removeDocument(id);
-      await _covers.remove(id);
-      if (documentId == id) _update(() => documentId = null);
-      await refreshLibrary();
-      notice('Removed from the library. The PDF was not deleted.');
+      for (final id in ids) {
+        kept.add(await database.takeOut(id));
+        if (documentId == id) _update(() => documentId = null);
+      }
     } catch (error) {
       notice('The library entry could not be removed: $error');
+    }
+    if (!mounted) return;
+    if (kept.isEmpty) return;
+    _update(
+      () => libraryRows = [
+        for (final row in libraryRows)
+          if (!ids.take(kept.length).contains(row['id'])) row,
+      ],
+    );
+    notice(
+      kept.length == 1
+          ? 'Removed from the library. The PDF was not deleted.'
+          : '${kept.length} removed from the library. No PDF was deleted.',
+      actionLabel: 'Undo',
+      onAction: () async {
+        try {
+          for (final entry in kept) {
+            await database.putBack(entry);
+          }
+          await refreshLibrary();
+        } catch (_) {
+          notice('The entries could not be brought back.');
+        }
+      },
+    );
+    for (final id in ids) {
+      unawaited(_covers.remove(id).catchError((_) {}));
     }
   }
 

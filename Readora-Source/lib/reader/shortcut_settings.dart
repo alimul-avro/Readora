@@ -8,6 +8,8 @@ import 'reader_shortcuts.dart';
 Future<void> showShortcutSettings(
   BuildContext context, {
   required VoidCallback onChanged,
+  Future<void> Function()? onExport,
+  Future<bool> Function()? onImport,
 }) => showDialog<void>(
   context: context,
   builder: (context) => StatefulBuilder(
@@ -82,6 +84,20 @@ Future<void> showShortcutSettings(
           ),
         ),
         actions: [
+          if (onExport != null)
+            GlassIconButton(
+              icon: Icons.file_upload_outlined,
+              tooltip: 'Export the shortcuts…',
+              onPressed: onExport,
+            ),
+          if (onImport != null)
+            GlassIconButton(
+              icon: Icons.file_download_outlined,
+              tooltip: 'Import shortcuts…',
+              onPressed: () async {
+                if (await onImport() && context.mounted) changed();
+              },
+            ),
           TextButton(
             onPressed: ReaderShortcuts.anyChanged
                 ? () {

@@ -88,6 +88,10 @@ extension _ScreenPanels on _ReaderScreenState {
   }
 
   void _onEscape() {
+    if (hasDocument && _openingViewer && !_restoringTabs && !busy) {
+      unawaited(closeDocument());
+      return;
+    }
     if (cleanReading.active) {
       unawaited(_exitCleanReading());
       return;
@@ -437,6 +441,10 @@ extension _ScreenPanels on _ReaderScreenState {
           (layout.toolbarDock == ToolbarDock.floating &&
               layout.toolbarFloatingY < 96));
 
+  /// Whether the bookmarks have a place of their own next to the page.
+  bool _panelBeside(BoxConstraints c, bool wide) =>
+      _prefs.panelBeside && wide && !layout.collapsed && c.maxWidth >= 840;
+
   _PanelBox? _panelBox(BoxConstraints c, bool wide, EdgeInsets safePadding) {
     const margin = GlassTokens.margin;
     final topToolbarClearance = _toolbarOccupiesTopBand ? 64.0 : 0.0;
@@ -464,6 +472,26 @@ extension _ScreenPanels on _ReaderScreenState {
         WorkspaceBreakpoints.minFloatingHeight,
         maxH,
       );
+      if (_panelBeside(c, wide)) {
+        // A hinge in the middle divides the screen by itself.
+        final hinge = MediaQuery.displayFeaturesOf(context)
+            .where(
+              (feature) =>
+                  feature.bounds.height >= c.maxHeight * .9 &&
+                  feature.bounds.left > WorkspaceBreakpoints.minFloatingWidth &&
+                  feature.bounds.right < c.maxWidth - 300,
+            )
+            .firstOrNull;
+        return _PanelBox(
+          left: margin,
+          top: topFloor,
+          width: hinge == null
+              ? math.min(width.toDouble(), c.maxWidth * .45)
+              : hinge.bounds.left - margin * 2,
+          height: availHeight,
+        );
+      }
+
       final left = layout.floatingX
           .clamp(margin, math.max(margin, c.maxWidth - width - margin))
           .toDouble();

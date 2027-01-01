@@ -97,6 +97,10 @@ class Preferences extends ChangeNotifier {
   String get language => _get('language', '');
   set language(String value) => _set('language', value);
 
+  /// Shows the bookmarks beside the page instead of above it, where there is room.
+  bool get panelBeside => _get('panel_beside', Platform.isAndroid);
+  set panelBeside(bool value) => _set('panel_beside', value);
+
   // Tools
   Set<String> get hiddenTools => _list('hidden_tools').toSet();
   void showTool(String name, bool shown) {

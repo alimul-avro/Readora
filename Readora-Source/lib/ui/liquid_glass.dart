@@ -46,6 +46,9 @@ abstract final class GlassTokens {
   static const double blurSigma = 20;
   static const double controlSize = 38;
   static const double compactControlSize = 36;
+
+  /// For fingers.
+  static const double touchControlSize = 44;
   static const double bubbleSize = 48;
   static const double touchBubbleSize = 52;
   static const Duration reveal = Duration(milliseconds: 200);

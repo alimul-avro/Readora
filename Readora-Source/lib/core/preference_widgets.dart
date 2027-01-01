@@ -225,3 +225,19 @@ class PrivacySettings extends StatelessWidget {
     ],
   );
 }
+
+class PanelSettings extends StatelessWidget {
+  const PanelSettings({super.key});
+
+  @override
+  Widget build(BuildContext context) => PreferenceSection(
+    (context, p) => [
+      _switch(
+        'Bookmarks beside the page',
+        'On wide screens, tablets and open foldables.',
+        p.panelBeside,
+        (v) => p.panelBeside = v,
+      ),
+    ],
+  );
+}

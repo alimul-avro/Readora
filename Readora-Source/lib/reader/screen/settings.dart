@@ -488,6 +488,16 @@ extension _ScreenSettings on _ReaderScreenState {
                           }
                         },
                       ),
+                      const PanelSettings(),
+                      ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
+                        leading: const Icon(Icons.tune, size: 19),
+                        title: const Text('Toolbar buttons…'),
+                        onTap: () => unawaited(showToolbarButtons(context)),
+                      ),
                       ListTile(
                         dense: true,
                         contentPadding: const EdgeInsets.symmetric(
@@ -713,6 +723,18 @@ extension _ScreenSettings on _ReaderScreenState {
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 6,
                         ),
+                        leading: const Icon(Icons.backup_outlined, size: 19),
+                        title: const Text('Backup…'),
+                        onTap: () {
+                          Navigator.pop(dialogContext);
+                          unawaited(_showBackup());
+                        },
+                      ),
+                      ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
                         leading: const Icon(Icons.folder_outlined, size: 19),
                         title: const Text('Storage…'),
                         onTap: () {
@@ -768,6 +790,26 @@ extension _ScreenSettings on _ReaderScreenState {
 
   Future<void> _showShortcuts() => showShortcutSettings(
     context,
+    onExport: () => _saveText(
+      'Readora shortcuts.json',
+      ReaderShortcuts.encode(),
+      'Shortcuts exported.',
+    ),
+    onImport: () async {
+      final text = await _readText('Choose a file with shortcuts');
+      if (text == null) return false;
+      try {
+        if (jsonDecode(text) is! Map || text.contains('readora_backup')) {
+          throw const FormatException();
+        }
+      } on FormatException {
+        notice('That file has no shortcuts.');
+        return false;
+      }
+      ReaderShortcuts.restore(text);
+      notice('Shortcuts imported.', kind: ReadoraNotificationKind.success);
+      return true;
+    },
     onChanged: () {
       // The tooltips show the new keys.
       if (mounted) _update(() {});
@@ -778,6 +820,107 @@ extension _ScreenSettings on _ReaderScreenState {
       );
     },
   );
+
+  /// Asks where to put [text], and says when it is there.
+  Future<void> _saveText(String fileName, String text, String done) async {
+    try {
+      final saved = await FilePicker.saveFile(
+        fileName: fileName,
+        mimeType: 'application/json',
+        bytes: utf8.encode(text),
+      );
+      if (saved != null) notice(done, kind: ReadoraNotificationKind.success);
+    } catch (_) {
+      notice(
+        'The file could not be saved.',
+        kind: ReadoraNotificationKind.error,
+      );
+    }
+  }
+
+  Future<String?> _readText(String title) async {
+    try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: title,
+        type: FileType.custom,
+        allowedExtensions: const ['json'],
+      );
+      if (file == null) return null;
+      return utf8.decode(await file.readAsBytes());
+    } catch (_) {
+      notice(
+        'The file could not be read.',
+        kind: ReadoraNotificationKind.error,
+      );
+      return null;
+    }
+  }
+
+  Future<void> _showBackup() async {
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => GlassDialog(
+        title: const Text('Backup'),
+        content: const Text(
+          'A backup holds your settings, shortcuts, library, reading places and '
+          'drawings that are not in a PDF yet. It does not hold PDFs or your PIN. '
+          'The file is not encrypted and shows the names of your PDFs.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, 'restore'),
+            child: const Text('Restore…'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, 'save'),
+            child: const Text('Back up…'),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    if (choice == 'save') {
+      await _persistState();
+      await _saveText(
+        'Readora backup.json',
+        await database.backup(),
+        'Backup saved.',
+      );
+      return;
+    }
+    final text = await _readText('Choose a backup of Readora');
+    if (text == null || !mounted) return;
+    try {
+      final books = await database.restoreBackup(text);
+      if (!mounted) return;
+      _prefs.attach(
+        await database.setting(Preferences.key),
+        database.setSetting,
+      );
+      await widget.onThemeChanged(
+        ThemeMode.values.asNameMap()[await database.setting('theme')] ??
+            ThemeMode.system,
+      );
+      await _loadReadora2Preferences();
+      await _loadGlass();
+      await _loadToolbarSettings();
+      await _loadBookmarkAutoHideSettings();
+      await _loadBookmarkDragSetting();
+      await _loadWorkspace();
+      await refreshLibrary();
+      notice(
+        books == 0
+            ? 'Settings restored. All reading places here are newer.'
+            : 'Settings and $books reading places restored.',
+        kind: ReadoraNotificationKind.success,
+      );
+    } catch (_) {
+      notice(
+        'That file is not a backup of Readora. Nothing was changed.',
+        kind: ReadoraNotificationKind.error,
+      );
+    }
+  }
 
   Future<void> _showReadingFiltersDialog() async {
     toolbarVisibility.setDialogOpen(true);

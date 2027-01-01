@@ -58,6 +58,7 @@ import 'platform/windows_print.dart';
 import 'reader/auto_scroll.dart';
 import 'reader/bookmark_check.dart';
 import 'reader/bookmark_panel.dart';
+import 'reader/all_tools.dart';
 import 'reader/bookmark_tree_state.dart';
 import 'reader/crop_margins.dart';
 import 'reader/document_info_dialog.dart';
@@ -415,6 +416,9 @@ class _ReaderScreenState extends State<ReaderScreen>
   bool _activeReadOnly = false;
   bool _searchCaseSensitive = false;
   bool _resultsShown = false;
+
+  /// The text of the page, for a screen reader.
+  String _spokenPage = '';
 
   /// The highlight that was tapped, with the text of its page.
   ({TextMark mark, PdfPageText text})? _chosenMark;
