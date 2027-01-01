@@ -271,6 +271,8 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
   Directory? _home;
   String? _path;
   Timer? _timer;
+  DateTime _tried = DateTime(0);
+  static const _pause = Duration(minutes: 15);
   bool _started = false, _leaving = false;
 
   /// Whether the app may go online. Null until the person answers the question that the
@@ -376,6 +378,7 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
         await _channel.invokeMethod<bool>('unmetered') != true) {
       return;
     }
+    _tried = DateTime.now();
     await check(byHand: false);
   }
 
@@ -544,6 +547,10 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
       });
     } else if (state == AppLifecycleState.resumed) {
       _channel.invokeMethod<void>('cancel');
+      // Wi-Fi may be on now. Without this, a phone app that is open for a minute at a time
+      // would miss its checks.
+      final now = DateTime.now();
+      if (_home != null && now.difference(_tried).abs() > _pause) _round();
     }
   }
 }

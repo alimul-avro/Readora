@@ -10,6 +10,8 @@ waitfor() { local what=$1; shift; for _ in $(seq 60); do if "$@"; then echo "ok:
   echo "Timed out: $what"; adb logcat -d | grep -iE 'AppUpdates|flutter|PackageInstaller|'"$PACKAGE" | tail -60; exit 1; }
 is() { [ "$(version)" = "$1" ]; }
 adb root; adb wait-for-device; adb shell svc wifi enable
+wifi() { adb shell cmd wifi status | grep -q 'is connected to'; }
+waitfor 'Wi-Fi is connected' wifi
 adb install $work/old.apk; is "$old"
 adb shell appops set "$PACKAGE" REQUEST_INSTALL_PACKAGES allow
 adb shell "touch /data/data/$PACKAGE/keep-me"
