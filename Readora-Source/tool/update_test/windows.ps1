@@ -30,12 +30,29 @@ dart run tool/sign_release.dart sign $key "$site/SHA256SUMS.txt" $public
   ConvertTo-Json -Depth 4 | Set-Content "$site/latest"
 $server = Start-Process python -ArgumentList '-m', 'http.server', '8765', '--bind', '127.0.0.1', '--directory', "`"$site`"" -PassThru -NoNewWindow
 
-Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Windows.Forms, System.Drawing
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Win {
+  public struct RECT { public int Left, Top, Right, Bottom; }
+  public struct POINT { public int X, Y; }
+  [DllImport("user32")] public static extern bool MoveWindow(IntPtr h, int x, int y, int w, int t, bool r);
+  [DllImport("user32")] public static extern bool SetForegroundWindow(IntPtr h);
+  [DllImport("user32")] public static extern bool GetClientRect(IntPtr h, out RECT r);
+  [DllImport("user32")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
+  [DllImport("user32")] public static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32")] public static extern void mouse_event(uint f, uint x, uint y, uint d, UIntPtr e);
+}
+'@
 function Shot($name) {
   $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
   $i = [System.Drawing.Bitmap]::new($b.Width, $b.Height)
   [System.Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
   $i.Save("$work/$name.png")
+  if ($name -eq 'failed') {
+    $m = [IO.MemoryStream]::new(); [System.Drawing.Bitmap]::new($i, 800, 800 * $b.Height / $b.Width).Save($m, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+    "picture: $([Convert]::ToBase64String($m.ToArray()))"
+  }
 }
 function Wait($what, [scriptblock]$test, $seconds = 90) {
   for ($i = 0; $i -lt $seconds * 2; $i++) { $r = & $test; if ($r) { "ok: $what"; return }; Start-Sleep -Milliseconds 500 }
@@ -72,15 +89,14 @@ try {
   $d = "$work/restart"; Reset $d
   $p = Start-Process "$d/$exe" -PassThru
   Wait 'the update is downloaded' { Found }
-  $root = $null
-  Wait 'the button is there' {
-    $p.Refresh(); if (-not $p.MainWindowHandle) { return $false }
-    $root = [System.Windows.Automation.AutomationElement]::FromHandle($p.MainWindowHandle)
-    $c = [System.Windows.Automation.PropertyCondition]::new([System.Windows.Automation.AutomationElement]::NameProperty, 'Restart to update')
-    $b = $root.FindFirst('Descendants', $c)
-    if (-not $b) { return $false }
-    $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $true
-  }
+  Start-Sleep 3; $p.Refresh(); $h = $p.MainWindowHandle
+  [void][Win]::MoveWindow($h, 0, 0, 1000, 700, $true); [void][Win]::SetForegroundWindow($h); Start-Sleep 2; Shot 'restart'
+  # "Restart to update" sits in the bottom right corner.
+  $r = [Win+RECT]::new(); [void][Win]::GetClientRect($h, [ref]$r)
+  $c = [Win+POINT]@{ X = $r.Right - 78; Y = $r.Bottom - 38 }; [void][Win]::ClientToScreen($h, [ref]$c)
+  [void][Win]::SetCursorPos($c.X, $c.Y); Start-Sleep 1
+  [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 100; [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero)
+  "clicked at $($c.X), $($c.Y)"
   Wait 'the new version runs' { (Version $d) -eq $new -and ($n = Running) -and $n.Id -ne $p.Id }
 
   "--- The switch turned off, and a release that isn't ours"
