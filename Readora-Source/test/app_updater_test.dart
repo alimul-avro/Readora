@@ -3,11 +3,12 @@ import 'dart:io';
 
 import 'package:crypto/crypto.dart';
 import 'package:cryptography/cryptography.dart' hide Hash;
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:readora/core/services/app_updater.dart';
 import 'package:readora/core/services/update_config.dart';
 import 'package:readora/core/services/update_widgets.dart';
+import 'package:readora/ui/brand.dart';
 
 void main() {
   final seed = List.generate(32, (i) => i), stranger = List.filled(32, 9);
@@ -197,7 +198,7 @@ void main() {
     for (final bengali in [false, true]) {
       await tester.pumpWidget(
         MaterialApp(
-          theme: ThemeData(platform: TargetPlatform.windows),
+          theme: Brand.light().copyWith(platform: TargetPlatform.windows),
           home: Scaffold(
             body: UpdateSettings(updater: u, bengali: bengali),
           ),
