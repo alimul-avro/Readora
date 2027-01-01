@@ -1,5 +1,19 @@
 # Changelog — Readora
 
+## Readora 1.3.0: Local Sync
+
+### Added
+- **Local sync** switch, off at first. Your own PCs and Android phones keep each other up to date over your Wi-Fi or network, encrypted, without internet or an account. You allow each new device on both sides after comparing a 6-digit number.
+- Shared: the last page, the markup and the bookmark targets of each PDF that is on both devices.
+- Stays on each device: PDF files, their names and places, the library, reading history and all settings.
+
+### Good to know
+- At least one of the devices must be a Windows PC, and all of them need version 1.3.0 or newer.
+- Sync is not a backup. What you delete on one device is deleted on the others too.
+
+### Security
+- While the switch is off, Readora opens no port and sends nothing. While it is on, Readora talks only to devices that you allowed, at private network addresses.
+
 ## 2027-01-01 — Readora 1.2.0: Internet Switch & Background Updates
 
 ### Added
