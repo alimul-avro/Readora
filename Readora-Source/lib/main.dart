@@ -45,7 +45,9 @@ import 'reader/bookmark_tree_state.dart';
 import 'reader/crop_margins.dart';
 import 'reader/document_info_dialog.dart';
 import 'reader/immersive.dart';
+import 'reader/document_view.dart';
 import 'reader/page_thumbnails.dart';
+import 'reader/shortcut_settings.dart';
 import 'reader/reader_chrome_state.dart';
 import 'reader/reader_shortcuts.dart';
 import 'reader/reading_filters.dart';
@@ -274,6 +276,13 @@ class _ReaderScreenState extends State<ReaderScreen>
   int _activeSessionIndex = -1;
   WorkspaceMode _workspaceMode = WorkspaceMode.tabs;
   ReadingFilterSettings _readingFilters = const ReadingFilterSettings();
+
+  /// The filters that were chosen last, for PDFs that have none of their own.
+  ReadingFilterSettings _lastFilters = const ReadingFilterSettings();
+  bool _ownFilters = false;
+  bool _twoPages = false;
+  bool _volumeKeys = false;
+  (String, String)? _storedView;
   bool _explorerVisible = false;
   String? _explorerLastLocation;
   final ExplorerHistory _explorerHistory = ExplorerHistory();
@@ -369,6 +378,8 @@ class _ReaderScreenState extends State<ReaderScreen>
       final explorerSortRaw = await database.setting('explorer_sort');
       final autoSaveRaw = await database.setting('auto_save');
       final screenRaw = await database.setting('keep_screen_on');
+      final volumeRaw = await database.setting('volume_keys');
+      ReaderShortcuts.restore(await database.setting('shortcuts'));
       final speed = double.tryParse(
         await database.setting('auto_scroll_speed') ?? '',
       );
@@ -381,13 +392,15 @@ class _ReaderScreenState extends State<ReaderScreen>
         _workspaceMode = Platform.isWindows
             ? WorkspaceMode.fromName(modeRaw)
             : WorkspaceMode.tabs;
-        _readingFilters = ReadingFilterSettings(
+        _lastFilters = ReadingFilterSettings(
           brightness: bright.clamp(
             ReadingFilterSettings.minBrightness,
             ReadingFilterSettings.maxBrightness,
           ),
           filter: PdfReadingFilter.fromName(filterRaw),
         );
+        if (!_ownFilters) _readingFilters = _lastFilters;
+        _volumeKeys = volumeRaw == 'true';
         _explorerLastLocation = explorerRaw;
         _explorerSortOrder = ExplorerSortOrder.decode(explorerSortRaw);
         _autoSave = autoSaveRaw != 'false';
@@ -417,7 +430,12 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> _setReadingFilters(ReadingFilterSettings next) async {
-    setState(() => _readingFilters = next);
+    setState(() {
+      _readingFilters = next;
+      _lastFilters = next;
+      _ownFilters = hasDocument;
+    });
+    unawaited(_persistView());
     try {
       await database.setSetting('reading_filter', next.filter.name);
       await database.setSetting(
@@ -905,6 +923,32 @@ class _ReaderScreenState extends State<ReaderScreen>
     _saveTimer = Timer(const Duration(milliseconds: 700), _persistState);
   }
 
+  DocumentView get _view => DocumentView(
+    filters: _ownFilters ? _readingFilters : null,
+    twoPages: _twoPages,
+    crop: _crop,
+  );
+
+  void _showView(DocumentView view) {
+    _ownFilters = view.filters != null;
+    _readingFilters = view.filters ?? _lastFilters;
+    _twoPages = view.twoPages;
+    _crop = view.crop;
+  }
+
+  Future<void> _persistView() async {
+    final id = documentId;
+    if (id == null) return;
+    final view = (id, _view.encode());
+    if (view == _storedView) return;
+    _storedView = view;
+    try {
+      await database.setSetting(DocumentView.settingKey(id), view.$2);
+    } catch (_) {
+      _storedView = null;
+    }
+  }
+
   Future<void> _persistState() async {
     final id = documentId;
     if (id == null || _openingViewer || !controller.isReady) {
@@ -919,6 +963,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         singlePage: singlePage,
         rotation: rotationQuarterTurns,
       );
+      await _persistView();
     } catch (_) {
       notice('Reading position could not be saved.');
     }
@@ -1139,6 +1184,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       ..zoomPercent = _zoomPercent
       ..viewMode = viewMode
       ..singlePage = singlePage
+      ..view = _view
       ..rotationQuarterTurns = rotationQuarterTurns
       ..readOnly = _activeReadOnly
       ..openDurationMs = _lastOpenDurationMs
@@ -1263,7 +1309,8 @@ class _ReaderScreenState extends State<ReaderScreen>
       }
       _autoSaveTimer?.cancel();
       _autoSaveFailed = false;
-      _crop = null;
+      _showView(target.view);
+      _storedView = null;
       _autoScrolling = false;
       _savedBookmarkTreeState = target.savedBookmarkTreeState;
       _bookmarkOverrides = Map<String, int>.of(target.bookmarkOverrides);
@@ -1436,6 +1483,7 @@ class _ReaderScreenState extends State<ReaderScreen>
 
     StoredReaderState? restored;
     BookmarkTreeState? savedTreeState;
+    var view = const DocumentView();
     final loadedShapes = <MarkupShape>[];
     final loadedOverrides = <String, int>{};
     try {
@@ -1443,6 +1491,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       await database.setMissing(id, false);
       restored = await database.loadState(id);
       savedTreeState = await _loadBookmarkTreeState(id);
+      view = DocumentView.decode(
+        await database.setting(DocumentView.settingKey(id)),
+      );
       final rawAnnotations = await database.loadAnnotations(id);
       for (final raw in rawAnnotations) {
         final parsed = MarkupShape.decode(raw);
@@ -1497,6 +1548,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       pendingRestore: restored?.destination,
     );
     session.markupController.loadShapes(loadedShapes);
+    session.view = view;
     _openStopwatch = openWatch;
 
     setState(() {
@@ -1529,6 +1581,8 @@ class _ReaderScreenState extends State<ReaderScreen>
       viewMode = ReaderViewMode.fromName(restored?.fitMode);
       singlePage = restored?.singlePage ?? false;
       rotationQuarterTurns = restored?.rotation ?? 0;
+      _showView(view);
+      _storedView = (id, view.encode());
       _pendingRestore = restored?.destination;
       _openingViewer = true;
     });
@@ -1777,6 +1831,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       _zoomPercent = 100;
       outline = [];
       _savedBookmarkTreeState = null;
+      _showView(const DocumentView());
       history = ReadingHistory();
       rotationQuarterTurns = 0;
       immersive = false;
@@ -1809,6 +1864,53 @@ class _ReaderScreenState extends State<ReaderScreen>
   Future<void> togglePaging() async {
     setState(() => singlePage = !singlePage);
     await _persistState();
+  }
+
+  Future<void> _toggleTwoPages() async {
+    if (!hasDocument) return;
+    final current = page;
+    setState(() {
+      _twoPages = !_twoPages;
+      _crop = null;
+    });
+    await _persistView();
+    // The pages have other places once the viewer is built again.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted || !controller.isReady) return;
+    await controller.goToPage(pageNumber: current, duration: Duration.zero);
+  }
+
+  /// Goes one page on or back, or two when two are side by side.
+  Future<void> _turnPage(bool forward) async {
+    if (count < 1) return;
+    var target = forward ? page + 1 : page - 1;
+    if (_twoPages) {
+      // The first page is alone, then an even page is on the left.
+      final left = page.isOdd && page > 1 ? page - 1 : page;
+      target = forward ? (left == 1 ? 2 : left + 2) : math.max(1, left - 2);
+    }
+    if (target < 1 || target > count || target == page) return;
+    await goTo(target);
+  }
+
+  /// Shows what is below or above on the page, and turns the page at its end.
+  Future<void> _turnScreen(bool forward) async {
+    if (!controller.isReady) return;
+    final pages = controller.layout.pageLayouts;
+    if (page < 1 || page > pages.length) return;
+    final rect = pages[page - 1];
+    final shown = controller.visibleRect;
+    final left = forward ? rect.bottom - shown.bottom : shown.top - rect.top;
+    if (left <= 12) {
+      await _turnPage(forward);
+      return;
+    }
+    final step = math.min(left, shown.height * .9);
+    await controller.goToPosition(
+      documentOffset: Offset(shown.left, shown.top + (forward ? step : -step)),
+      zoom: controller.currentZoom,
+      duration: const Duration(milliseconds: 120),
+    );
   }
 
   Future<void> _toggleLightDarkTheme() async {
@@ -2111,6 +2213,40 @@ class _ReaderScreenState extends State<ReaderScreen>
                             setDialogState(() {});
                           },
                         ),
+                      if (Platform.isAndroid)
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                          ),
+                          title: const Text('Turn pages with the volume keys'),
+                          subtitle: const Text(
+                            'While a PDF is open. Volume down goes on.',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                          value: _volumeKeys,
+                          onChanged: (v) {
+                            _volumeKeys = v;
+                            unawaited(
+                              database
+                                  .setSetting('volume_keys', '$v')
+                                  .catchError((_) {}),
+                            );
+                            setDialogState(() {});
+                          },
+                        ),
+                      ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
+                        leading: const Icon(Icons.keyboard_outlined, size: 19),
+                        title: const Text('Keyboard shortcuts…'),
+                        onTap: () {
+                          Navigator.pop(dialogContext);
+                          unawaited(_showShortcuts());
+                        },
+                      ),
                       SwitchListTile(
                         dense: true,
                         contentPadding: const EdgeInsets.symmetric(
@@ -2222,6 +2358,19 @@ class _ReaderScreenState extends State<ReaderScreen>
       toolbarVisibility.setDialogOpen(false);
     }
   }
+
+  Future<void> _showShortcuts() => showShortcutSettings(
+    context,
+    onChanged: () {
+      // The tooltips show the new keys.
+      if (mounted) setState(() {});
+      unawaited(
+        database
+            .setSetting('shortcuts', ReaderShortcuts.encode())
+            .catchError((_) {}),
+      );
+    },
+  );
 
   Future<void> _showReadingFiltersDialog() async {
     toolbarVisibility.setDialogOpen(true);
@@ -2738,6 +2887,8 @@ class _ReaderScreenState extends State<ReaderScreen>
     List<int>? path,
     String? initial,
     String? stableId,
+    bool quick = false,
+    int? onPage,
   }) async {
     if (action == 'destination' && path != null && stableId != null) {
       await setBookmarkToCurrentPage(path, initial, stableId);
@@ -2753,16 +2904,19 @@ class _ReaderScreenState extends State<ReaderScreen>
       );
       return;
     }
-    final livePage = controller.pageNumber ?? page;
+    final livePage = onPage ?? controller.pageNumber ?? page;
     String? title;
-    if (action == 'add' || action == 'rename') {
+    String? added;
+    if (quick && action == 'add') {
+      title = initial;
+    } else if (action == 'add' || action == 'rename') {
       title = await askText(
         action == 'add' ? 'Add bookmark at page $livePage' : 'Rename bookmark',
         initial: initial ?? '',
       );
       if (title == null || !mounted) return;
     }
-    if (action == 'delete') {
+    if (action == 'delete' && !(quick && _bookmarkAt(path!).children.isEmpty)) {
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => GlassDialog(
@@ -2799,7 +2953,8 @@ class _ReaderScreenState extends State<ReaderScreen>
             _bookmarkTree,
             parent,
             BookmarkMoveNode<PdfOutlineNode>(
-              id: '$_newBookmark${DateTime.now().microsecondsSinceEpoch}',
+              id: added =
+                  '$_newBookmark${DateTime.now().microsecondsSinceEpoch}',
               title: title,
               payload: PdfOutlineNode(
                 title: title,
@@ -2841,12 +2996,31 @@ class _ReaderScreenState extends State<ReaderScreen>
       unawaited(_syncWindowTitle());
       notice(
         switch (action) {
+          'add' when quick => 'Bookmarked as "$title".',
           'add' => 'Bookmark added at page $livePage.',
           'rename' => 'Bookmark renamed.',
           _ => 'Bookmark deleted.',
         },
-        actionLabel: _savesByItself ? null : 'Save to PDF',
-        onAction: _savesByItself
+        actionLabel: quick
+            ? (added != null ? 'Rename' : 'Undo')
+            : _savesByItself
+            ? null
+            : 'Save to PDF',
+        onAction: quick
+            ? () {
+                if (added == null) {
+                  // Only while that deletion is the last change.
+                  if (identical(_bookmarkTree, tree)) _undoBookmarkMove();
+                  return;
+                }
+                final path = BookmarkMoveEngine.indexPaths(
+                  _bookmarkTree,
+                )[added];
+                if (path != null) {
+                  unawaited(editOutline('rename', path: path, initial: title));
+                }
+              }
+            : _savesByItself
             ? null
             : () => unawaited(_savePendingChanges()),
       );
@@ -3513,14 +3687,39 @@ class _ReaderScreenState extends State<ReaderScreen>
     return null;
   }
 
+  BookmarkNode _bookmarkAt(List<int> path) {
+    var node = _bookmarkTree[path.first];
+    for (final index in path.skip(1)) {
+      node = node.children[index];
+    }
+    return node;
+  }
+
   Future<void> _toggleBookmarkCurrentPage() async {
     if (!hasDocument || busy) return;
     final existingPath = _findOutlinePathForPage(outline, page);
     if (existingPath != null) {
-      await editOutline('delete', path: existingPath);
-    } else {
-      await editOutline('add');
+      await editOutline('delete', path: existingPath, quick: true);
+      return;
     }
+    // The heading of the page is the name, so nothing has to be typed.
+    String? title;
+    final opened = revision, current = page;
+    try {
+      final text = await controller.document.pages[current - 1]
+          .loadStructuredText(ensureLoaded: true)
+          .timeout(const Duration(milliseconds: 800));
+      title = headingOfPage(linesOfPage(text));
+    } catch (_) {
+      // A page without text has no heading.
+    }
+    if (!mounted || opened != revision) return;
+    await editOutline(
+      'add',
+      initial: title ?? 'Page $current',
+      quick: true,
+      onPage: current,
+    );
   }
 
   Future<void> _resetZoom() async {
@@ -4606,11 +4805,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     );
     if (params.isTextSelectionEnabled && selection.hasSelectedText) {
       for (final kind in const [MarkKind.highlight, MarkKind.underline]) {
-        add(kind.label, () async {
-          final ranges = await selection.getSelectedTextRanges();
-          await selection.clearTextSelection();
-          await _addMarks(marksOfSelection(ranges, kind));
-        });
+        add(kind.label, () => unawaited(_markSelection(kind)));
       }
     }
     final position = controller.localToDocument(params.anchorA);
@@ -4622,6 +4817,44 @@ class _ReaderScreenState extends State<ReaderScreen>
       );
     }
     add('Add note', () => unawaited(_addNote(position)));
+  }
+
+  Future<void> _markSelection(MarkKind kind) async {
+    if (localPath == null || !controller.isReady) return;
+    final selection = controller.textSelectionDelegate;
+    if (!selection.hasSelectedText) {
+      notice('Select text first.');
+      return;
+    }
+    final ranges = await selection.getSelectedTextRanges();
+    await selection.clearTextSelection();
+    await _addMarks(marksOfSelection(ranges, kind));
+  }
+
+  Future<void> _exportMarks() async {
+    if (_marks.isEmpty) {
+      notice('This PDF has no highlights or notes.');
+      return;
+    }
+    final base = name.replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '');
+    try {
+      final saved = await FilePicker.saveFile(
+        dialogTitle: 'Save the highlights and notes as text',
+        fileName: '$base notes.txt',
+        mimeType: 'text/plain',
+        bytes: utf8.encode(marksToText(base, _marks)),
+      );
+      if (saved == null) return;
+      notice(
+        'Highlights and notes exported.',
+        kind: ReadoraNotificationKind.success,
+      );
+    } catch (_) {
+      notice(
+        'The highlights and notes could not be exported.',
+        kind: ReadoraNotificationKind.error,
+      );
+    }
   }
 
   PdfPageHitTestResult? _pageAt(Offset position) => controller
@@ -4963,6 +5196,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       await controller.goTo(
         controller.calcMatrixFitWidthForPage(pageNumber: current),
       );
+      await _persistView();
       return;
     }
     final measuring = revision;
@@ -4978,8 +5212,13 @@ class _ReaderScreenState extends State<ReaderScreen>
       notice('These pages have no wide margins.');
       return;
     }
-    setState(() => _crop = content);
+    setState(() {
+      _crop = content;
+      _twoPages = false;
+    });
+    await WidgetsBinding.instance.endOfFrame;
     await _applyCrop();
+    await _persistView();
   }
 
   /// Zooms to the content between the margins, at the top of [target] or where the reader is.
@@ -5096,18 +5335,42 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   List<ReaderMenuAction> _tools() => [
     ReaderMenuAction(
+      'Two pages side by side',
+      () => unawaited(_toggleTwoPages()),
+      checked: _twoPages,
+      shortcut: ReaderShortcutAction.toggleTwoPages,
+    ),
+    ReaderMenuAction(
       'Crop white margins',
       () => unawaited(_toggleCrop()),
       checked: _crop != null,
+      shortcut: ReaderShortcutAction.cropMargins,
     ),
     ReaderMenuAction(
       'Auto-scroll',
       () => unawaited(_toggleAutoScroll()),
       checked: _autoScrolling,
+      shortcut: ReaderShortcutAction.toggleAutoScroll,
     ),
-    ReaderMenuAction('Page thumbnails…', () => unawaited(_showThumbnails())),
-    ReaderMenuAction('Highlights and notes…', () => unawaited(_showMarks())),
-    ReaderMenuAction('Add note here…', () => unawaited(_addNote())),
+    ReaderMenuAction(
+      'Page thumbnails…',
+      () => unawaited(_showThumbnails()),
+      shortcut: ReaderShortcutAction.showThumbnails,
+    ),
+    ReaderMenuAction(
+      'Highlights and notes…',
+      () => unawaited(_showMarks()),
+      shortcut: ReaderShortcutAction.showMarks,
+    ),
+    ReaderMenuAction(
+      'Add note here…',
+      () => unawaited(_addNote()),
+      shortcut: ReaderShortcutAction.addNote,
+    ),
+    ReaderMenuAction(
+      'Export highlights and notes…',
+      () => unawaited(_exportMarks()),
+    ),
     ReaderMenuAction(
       'Make bookmarks from headings…',
       () => unawaited(_bookmarkHeadings()),
@@ -5118,7 +5381,11 @@ class _ReaderScreenState extends State<ReaderScreen>
       _password.isEmpty ? 'Protect with a password…' : 'Change the password…',
       () => unawaited(_changePassword()),
     ),
-    ReaderMenuAction('Print…', () => unawaited(_print())),
+    ReaderMenuAction(
+      'Print…',
+      () => unawaited(_print()),
+      shortcut: ReaderShortcutAction.print,
+    ),
   ];
 
   Widget _buildViewer(BuildContext context) {
@@ -5137,6 +5404,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       _canvasColor(context),
       _readingFilters,
       _crop != null,
+      _twoPages,
     );
     if (_viewer == null || _viewerFor != builtFor) {
       _viewerFor = builtFor;
@@ -5170,7 +5438,10 @@ class _ReaderScreenState extends State<ReaderScreen>
             blurRadius: 6,
             offset: const Offset(0, 2),
           ),
-          layoutStrategy: SequentialPagesLayout(fitMode: viewMode.fitMode),
+          layoutStrategy: _twoPages
+              ? FacingPagesLayout(fitMode: viewMode.fitMode)
+              : SequentialPagesLayout(fitMode: viewMode.fitMode),
+          onKey: _onViewerKey,
           paging: singlePage ? const PdfPaging() : null,
           panAxis: _crop != null ? PanAxis.vertical : PanAxis.free,
           errorBannerBuilder: _viewerError,
@@ -5594,11 +5865,11 @@ class _ReaderScreenState extends State<ReaderScreen>
           },
           onPreviousPage: () {
             toolbarVisibility.onToolbarInteraction();
-            unawaited(goTo(page - 1));
+            unawaited(_turnPage(false));
           },
           onNextPage: () {
             toolbarVisibility.onToolbarInteraction();
-            unawaited(goTo(page + 1));
+            unawaited(_turnPage(true));
           },
           onJumpToPage: () {
             toolbarVisibility.onToolbarInteraction();
@@ -6320,10 +6591,59 @@ class _ReaderScreenState extends State<ReaderScreen>
     }
   }
 
-  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    final action = ReaderShortcuts.resolve(event, readerOpen: hasDocument);
-    if (action == null) return KeyEventResult.ignored;
+  /// Whether [key] turns pages instead of changing the volume.
+  bool _isVolumeKey(LogicalKeyboardKey key) =>
+      _volumeKeys &&
+      hasDocument &&
+      (key == LogicalKeyboardKey.audioVolumeDown ||
+          key == LogicalKeyboardKey.audioVolumeUp);
 
+  /// The viewer has keys of its own. Those of the user come first.
+  bool? _onViewerKey(
+    PdfViewerKeyHandlerParams params,
+    LogicalKeyboardKey key,
+    bool isRealKeyPress,
+  ) {
+    if (_isVolumeKey(key)) return false;
+    final action = ReaderShortcuts.resolveKey(
+      key,
+      readerOpen: hasDocument,
+      repeat: !isRealKeyPress,
+    );
+    if (action == null) return null;
+    final sideways =
+        key == LogicalKeyboardKey.arrowLeft ||
+        key == LogicalKeyboardKey.arrowRight;
+    if (sideways &&
+        (action == ReaderShortcutAction.nextPage ||
+            action == ReaderShortcutAction.previousPage) &&
+        controller.layout.documentSize.width >
+            controller.visibleRect.width + 4) {
+      // The page is wider than the window, so the arrows move it.
+      return null;
+    }
+    return _perform(action) == KeyEventResult.handled;
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (_isVolumeKey(event.logicalKey) &&
+        !ReaderShortcuts.isTextInputFocused()) {
+      if (event is! KeyUpEvent) {
+        unawaited(
+          _turnScreen(event.logicalKey == LogicalKeyboardKey.audioVolumeDown),
+        );
+      }
+      return KeyEventResult.handled;
+    }
+    // Space presses the button that has the focus.
+    if (event.logicalKey == LogicalKeyboardKey.space && !node.hasPrimaryFocus) {
+      return KeyEventResult.ignored;
+    }
+    final action = ReaderShortcuts.resolve(event, readerOpen: hasDocument);
+    return action == null ? KeyEventResult.ignored : _perform(action);
+  }
+
+  KeyEventResult _perform(ReaderShortcutAction action) {
     switch (action) {
       case ReaderShortcutAction.openFile:
         unawaited(open());
@@ -6348,9 +6668,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       case ReaderShortcutAction.resetZoom:
         unawaited(_resetZoom());
       case ReaderShortcutAction.previousPage:
-        if (page > 1) unawaited(goTo(page - 1));
+        unawaited(_turnPage(false));
       case ReaderShortcutAction.nextPage:
-        if (page < count) unawaited(goTo(page + 1));
+        unawaited(_turnPage(true));
       case ReaderShortcutAction.firstPage:
         if (count > 0) unawaited(goTo(1));
       case ReaderShortcutAction.lastPage:
@@ -6366,16 +6686,18 @@ class _ReaderScreenState extends State<ReaderScreen>
       case ReaderShortcutAction.undoMarkup:
         if (markupController.active && markupController.canUndo) {
           markupController.undo();
-        } else if (panelVisible && _bookmarkUndoStack.isNotEmpty) {
+        } else if (_bookmarkUndoStack.isNotEmpty) {
           _undoBookmarkMove();
+          if (!panelVisible) notice('Bookmark change undone.');
         } else {
           return KeyEventResult.ignored;
         }
       case ReaderShortcutAction.redoMarkup:
         if (markupController.active && markupController.canRedo) {
           markupController.redo();
-        } else if (panelVisible && _bookmarkRedoStack.isNotEmpty) {
+        } else if (_bookmarkRedoStack.isNotEmpty) {
           _redoBookmarkMove();
+          if (!panelVisible) notice('Bookmark change redone.');
         } else {
           return KeyEventResult.ignored;
         }
@@ -6411,6 +6733,52 @@ class _ReaderScreenState extends State<ReaderScreen>
         }
       case ReaderShortcutAction.openSettings:
         unawaited(showSettings());
+      case ReaderShortcutAction.openShortcuts:
+        unawaited(_showShortcuts());
+      case ReaderShortcutAction.toggleExplorer:
+        setState(() => _explorerVisible = !_explorerVisible);
+      case ReaderShortcutAction.print:
+        unawaited(_print());
+      case ReaderShortcutAction.closeTab:
+        if (_activeSessionIndex < 0) return KeyEventResult.ignored;
+        unawaited(_closeTab(_activeSessionIndex));
+      case ReaderShortcutAction.nextTab || ReaderShortcutAction.previousTab:
+        final tabs = _sessions.length;
+        if (tabs < 2) return KeyEventResult.ignored;
+        final by = action == ReaderShortcutAction.nextTab ? 1 : -1;
+        unawaited(_switchToTab((_activeSessionIndex + by) % tabs));
+      case ReaderShortcutAction.nextScreen:
+        unawaited(_turnScreen(true));
+      case ReaderShortcutAction.previousScreen:
+        unawaited(_turnScreen(false));
+      case ReaderShortcutAction.goToPage:
+        unawaited(jumpToPage());
+      case ReaderShortcutAction.showThumbnails:
+        unawaited(_showThumbnails());
+      case ReaderShortcutAction.nextMatch:
+        unawaited(searchStep(true));
+      case ReaderShortcutAction.previousMatch:
+        unawaited(searchStep(false));
+      case ReaderShortcutAction.toggleSinglePage:
+        unawaited(togglePaging());
+      case ReaderShortcutAction.toggleTwoPages:
+        unawaited(_toggleTwoPages());
+      case ReaderShortcutAction.fitPage:
+        unawaited(setViewMode(ReaderViewMode.fitPage));
+      case ReaderShortcutAction.cropMargins:
+        unawaited(_toggleCrop());
+      case ReaderShortcutAction.toggleAutoScroll:
+        unawaited(_toggleAutoScroll());
+      case ReaderShortcutAction.openFilters:
+        unawaited(_showReadingFiltersDialog());
+      case ReaderShortcutAction.highlight:
+        unawaited(_markSelection(MarkKind.highlight));
+      case ReaderShortcutAction.underline:
+        unawaited(_markSelection(MarkKind.underline));
+      case ReaderShortcutAction.addNote:
+        unawaited(_addNote());
+      case ReaderShortcutAction.showMarks:
+        unawaited(_showMarks());
       case ReaderShortcutAction.toggleToolbar:
         if (!hasDocument) return KeyEventResult.ignored;
         if (layout.toolbarCollapsedToBubble) {

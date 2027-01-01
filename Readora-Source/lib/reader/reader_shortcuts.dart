@@ -1,269 +1,454 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-/// All centralized keyboard shortcut actions in Readora.
-enum ReaderShortcutAction {
-  openFile,
-  save,
-  saveCopy,
-  toggleBookmarkCurrentPage,
-  toggleBookmarkPanel,
-  openSearch,
-  toggleMarkup,
-  zoomIn,
-  zoomOut,
-  resetZoom,
-  previousPage,
-  nextPage,
-  firstPage,
-  lastPage,
-  escape,
-  rotateClockwise,
-  rotateCounterclockwise,
-  toggleFullScreen,
-  undoMarkup,
-  redoMarkup,
-  deleteSelectedMarkup,
-  cutBookmark,
-  pasteBookmark,
-  historyBack,
-  historyForward,
-  openSettings,
-  toggleToolbar,
+enum ShortcutGroup {
+  files('Files'),
+  pages('Pages'),
+  view('View'),
+  bookmarks('Bookmarks and notes');
+
+  const ShortcutGroup(this.label);
+
+  final String label;
 }
 
-/// Immutable binding definition so shortcuts can be customized in the future.
-class ShortcutBinding {
-  const ShortcutBinding({
-    required this.action,
-    required this.keys,
-    required this.hint,
-    this.control = false,
-    this.shift = false,
-    this.alt = false,
+/// Everything that a key can do in Readora.
+enum ReaderShortcutAction {
+  openFile('Open a PDF', ShortcutGroup.files, allowInLibrary: true),
+  save('Save', ShortcutGroup.files),
+  saveCopy('Save a copy', ShortcutGroup.files),
+  print('Print', ShortcutGroup.files),
+  closeTab('Close the tab', ShortcutGroup.files),
+  nextTab('Next tab', ShortcutGroup.files),
+  previousTab('Previous tab', ShortcutGroup.files),
+  toggleExplorer('Mini Explorer', ShortcutGroup.files, allowInLibrary: true),
+  openSettings('Settings', ShortcutGroup.files, allowInLibrary: true),
+  openShortcuts(
+    'Keyboard shortcuts',
+    ShortcutGroup.files,
+    allowInLibrary: true,
+  ),
+  nextPage('Next page', ShortcutGroup.pages, allowRepeat: true),
+  previousPage('Previous page', ShortcutGroup.pages, allowRepeat: true),
+  nextScreen('Down by one screen', ShortcutGroup.pages, allowRepeat: true),
+  previousScreen('Up by one screen', ShortcutGroup.pages, allowRepeat: true),
+  firstPage('First page', ShortcutGroup.pages),
+  lastPage('Last page', ShortcutGroup.pages),
+  goToPage('Go to page', ShortcutGroup.pages),
+  historyBack('Back to where you were', ShortcutGroup.pages),
+  historyForward('Forward again', ShortcutGroup.pages),
+  showThumbnails('Page thumbnails', ShortcutGroup.pages),
+  openSearch('Search', ShortcutGroup.pages),
+  nextMatch('Next search result', ShortcutGroup.pages, allowRepeat: true),
+  previousMatch(
+    'Previous search result',
+    ShortcutGroup.pages,
+    allowRepeat: true,
+  ),
+  zoomIn('Zoom in', ShortcutGroup.view, allowRepeat: true),
+  zoomOut('Zoom out', ShortcutGroup.view, allowRepeat: true),
+  resetZoom('Reset zoom', ShortcutGroup.view),
+  toggleSinglePage('Single page mode', ShortcutGroup.view),
+  toggleTwoPages('Two pages side by side', ShortcutGroup.view),
+  fitPage('Fit page', ShortcutGroup.view),
+  cropMargins('Crop white margins', ShortcutGroup.view),
+  toggleAutoScroll('Auto-scroll', ShortcutGroup.view),
+  rotateClockwise('Rotate clockwise', ShortcutGroup.view),
+  rotateCounterclockwise('Rotate counterclockwise', ShortcutGroup.view),
+  openFilters('Brightness and filters', ShortcutGroup.view),
+  toggleFullScreen('Full screen', ShortcutGroup.view),
+  toggleToolbar('Show or hide the toolbar', ShortcutGroup.view),
+  escape('Close or leave', ShortcutGroup.view),
+  toggleBookmarkCurrentPage(
+    'Add or remove a bookmark here',
+    ShortcutGroup.bookmarks,
+  ),
+  toggleBookmarkPanel('Bookmarks', ShortcutGroup.bookmarks),
+  cutBookmark('Cut bookmarks', ShortcutGroup.bookmarks),
+  pasteBookmark('Paste bookmarks', ShortcutGroup.bookmarks),
+  highlight('Highlight the selected text', ShortcutGroup.bookmarks),
+  underline('Underline the selected text', ShortcutGroup.bookmarks),
+  addNote('Add a note here', ShortcutGroup.bookmarks),
+  showMarks('Highlights and notes', ShortcutGroup.bookmarks),
+  toggleMarkup('Markup tools', ShortcutGroup.bookmarks),
+  undoMarkup('Undo', ShortcutGroup.bookmarks),
+  redoMarkup('Redo', ShortcutGroup.bookmarks),
+  deleteSelectedMarkup('Delete the selected shape', ShortcutGroup.bookmarks);
+
+  const ReaderShortcutAction(
+    this.label,
+    this.group, {
     this.allowInLibrary = false,
     this.allowRepeat = false,
   });
 
-  final ReaderShortcutAction action;
-  final Set<LogicalKeyboardKey> keys;
-  final String hint;
+  final String label;
+  final ShortcutGroup group;
+  final bool allowInLibrary;
+  final bool allowRepeat;
+}
+
+/// A key with the keys that are held down with it.
+@immutable
+class KeyCombo {
+  const KeyCombo(
+    this.key, {
+    this.control = false,
+    this.shift = false,
+    this.alt = false,
+  });
+
+  /// [key] with what is held down now.
+  factory KeyCombo.pressed(LogicalKeyboardKey key) {
+    final keyboard = HardwareKeyboard.instance;
+    return KeyCombo(
+      key,
+      control: keyboard.isControlPressed,
+      shift: keyboard.isShiftPressed,
+      alt: keyboard.isAltPressed,
+    );
+  }
+
+  final LogicalKeyboardKey key;
   final bool control;
   final bool shift;
   final bool alt;
-  final bool allowInLibrary;
-  final bool allowRepeat;
 
-  bool matches(
-    LogicalKeyboardKey key, {
-    required bool isControl,
-    required bool isShift,
-    required bool isAlt,
-  }) =>
-      keys.contains(key) &&
-      control == isControl &&
-      shift == isShift &&
-      alt == isAlt;
-}
+  static final Map<LogicalKeyboardKey, String> _names = {
+    LogicalKeyboardKey.arrowLeft: '←',
+    LogicalKeyboardKey.arrowRight: '→',
+    LogicalKeyboardKey.arrowUp: '↑',
+    LogicalKeyboardKey.arrowDown: '↓',
+    LogicalKeyboardKey.space: 'Space',
+    LogicalKeyboardKey.escape: 'Esc',
+    LogicalKeyboardKey.equal: '+',
+    LogicalKeyboardKey.add: '+',
+    LogicalKeyboardKey.minus: '-',
+  };
 
-/// Centralized keyboard shortcut registry, text-input guard, and tooltip helper.
-abstract final class ReaderShortcuts {
-  static final List<ShortcutBinding> defaults = <ShortcutBinding>[
-    ShortcutBinding(
-      action: ReaderShortcutAction.openFile,
-      keys: {LogicalKeyboardKey.keyO},
-      control: true,
-      hint: 'Ctrl+O',
-      allowInLibrary: true,
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.save,
-      keys: {LogicalKeyboardKey.keyS},
-      control: true,
-      hint: 'Ctrl+S',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.saveCopy,
-      keys: {LogicalKeyboardKey.keyS},
-      control: true,
-      shift: true,
-      hint: 'Ctrl+Shift+S',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.toggleBookmarkCurrentPage,
-      keys: {LogicalKeyboardKey.keyB},
-      control: true,
-      hint: 'Ctrl+B',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.toggleBookmarkPanel,
-      keys: {LogicalKeyboardKey.keyB},
-      shift: true,
-      hint: 'Shift+B',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.openSearch,
-      keys: {LogicalKeyboardKey.keyF},
-      control: true,
-      hint: 'Ctrl+F',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.toggleMarkup,
-      keys: {LogicalKeyboardKey.keyH},
-      control: true,
-      hint: 'Ctrl+H',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.zoomIn,
-      keys: {
-        LogicalKeyboardKey.equal,
-        LogicalKeyboardKey.add,
-        LogicalKeyboardKey.numpadAdd,
-      },
-      control: true,
-      hint: 'Ctrl++',
-      allowRepeat: true,
-    ),
-    // Some keyboards emit Shift+'=' when pressing Ctrl+'+'.
-    ShortcutBinding(
-      action: ReaderShortcutAction.zoomIn,
-      keys: {LogicalKeyboardKey.equal, LogicalKeyboardKey.add},
-      control: true,
-      shift: true,
-      hint: 'Ctrl++',
-      allowRepeat: true,
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.zoomOut,
-      keys: {LogicalKeyboardKey.minus, LogicalKeyboardKey.numpadSubtract},
-      control: true,
-      hint: 'Ctrl+-',
-      allowRepeat: true,
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.resetZoom,
-      keys: {LogicalKeyboardKey.digit0, LogicalKeyboardKey.numpad0},
-      control: true,
-      hint: 'Ctrl+0',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.previousPage,
-      keys: {LogicalKeyboardKey.arrowLeft, LogicalKeyboardKey.pageUp},
-      hint: '←',
-      allowRepeat: true,
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.nextPage,
-      keys: {LogicalKeyboardKey.arrowRight, LogicalKeyboardKey.pageDown},
-      hint: '→',
-      allowRepeat: true,
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.firstPage,
-      keys: {LogicalKeyboardKey.home},
-      hint: 'Home',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.lastPage,
-      keys: {LogicalKeyboardKey.end},
-      hint: 'End',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.escape,
-      keys: {LogicalKeyboardKey.escape},
-      hint: 'Esc',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.rotateClockwise,
-      keys: {LogicalKeyboardKey.keyR},
-      hint: 'R',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.rotateCounterclockwise,
-      keys: {LogicalKeyboardKey.keyR},
-      shift: true,
-      hint: 'Shift+R',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.toggleFullScreen,
-      keys: {LogicalKeyboardKey.f11},
-      hint: 'F11',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.undoMarkup,
-      keys: {LogicalKeyboardKey.keyZ},
-      control: true,
-      hint: 'Ctrl+Z',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.redoMarkup,
-      keys: {LogicalKeyboardKey.keyY},
-      control: true,
-      hint: 'Ctrl+Y',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.redoMarkup,
-      keys: {LogicalKeyboardKey.keyZ},
-      control: true,
-      shift: true,
-      hint: 'Ctrl+Shift+Z',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.deleteSelectedMarkup,
-      keys: {LogicalKeyboardKey.delete, LogicalKeyboardKey.backspace},
-      hint: 'Delete',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.cutBookmark,
-      keys: {LogicalKeyboardKey.keyX},
-      control: true,
-      hint: 'Ctrl+X',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.pasteBookmark,
-      keys: {LogicalKeyboardKey.keyV},
-      control: true,
-      hint: 'Ctrl+V',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.historyBack,
-      keys: {LogicalKeyboardKey.arrowLeft},
-      alt: true,
-      hint: 'Alt+←',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.historyForward,
-      keys: {LogicalKeyboardKey.arrowRight},
-      alt: true,
-      hint: 'Alt+→',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.openSettings,
-      keys: {LogicalKeyboardKey.comma},
-      control: true,
-      hint: 'Ctrl+,',
-      allowInLibrary: true,
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.toggleToolbar,
-      keys: {LogicalKeyboardKey.keyT},
-      alt: true,
-      hint: 'Alt+T',
-    ),
-    ShortcutBinding(
-      action: ReaderShortcutAction.toggleToolbar,
-      keys: {LogicalKeyboardKey.f10},
-      hint: 'F10',
-    ),
+  /// Such as `Ctrl+Shift+S`.
+  String get label {
+    final name = _names[key] ?? key.keyLabel;
+    return [
+      if (control) 'Ctrl',
+      if (alt) 'Alt',
+      if (shift) 'Shift',
+      name.isEmpty ? 'Key ${key.keyId.toRadixString(16)}' : name,
+    ].join('+');
+  }
+
+  static bool isModifier(LogicalKeyboardKey key) =>
+      _modifiers.contains(key) || key.synonyms.any(_modifiers.contains);
+
+  static final Set<LogicalKeyboardKey> _modifiers = {
+    LogicalKeyboardKey.control,
+    LogicalKeyboardKey.shift,
+    LogicalKeyboardKey.alt,
+    LogicalKeyboardKey.meta,
+    LogicalKeyboardKey.altGraph,
+    LogicalKeyboardKey.capsLock,
+    LogicalKeyboardKey.numLock,
+    LogicalKeyboardKey.fn,
+  };
+
+  /// Why this can't be used for a shortcut, or null when it can.
+  String? get problem {
+    if (key == LogicalKeyboardKey.escape) return 'Esc always closes things.';
+    if (!control && !alt) {
+      if (key == LogicalKeyboardKey.tab || key == LogicalKeyboardKey.enter) {
+        return '$label is needed to move between buttons and press them.';
+      }
+    }
+    if (control &&
+        !shift &&
+        !alt &&
+        (key == LogicalKeyboardKey.keyC || key == LogicalKeyboardKey.keyA)) {
+      return '$label is needed to select and copy text.';
+    }
+    return null;
+  }
+
+  List<int> _encode() => [
+    key.keyId,
+    (control ? 1 : 0) | (shift ? 2 : 0) | (alt ? 4 : 0),
   ];
 
-  /// Returns the display shortcut string for [action] (e.g. `Ctrl+B`).
-  static String hintFor(ReaderShortcutAction action) {
-    for (final binding in defaults) {
-      if (binding.action == action) return binding.hint;
+  static KeyCombo? _decode(Object? raw) {
+    if (raw case [final int id, final int held]) {
+      return KeyCombo(
+        LogicalKeyboardKey.findKeyByKeyId(id) ?? LogicalKeyboardKey(id),
+        control: held & 1 != 0,
+        shift: held & 2 != 0,
+        alt: held & 4 != 0,
+      );
     }
-    return '';
+    return null;
   }
+
+  @override
+  bool operator ==(Object other) =>
+      other is KeyCombo &&
+      other.key == key &&
+      other.control == control &&
+      other.shift == shift &&
+      other.alt == alt;
+
+  @override
+  int get hashCode => Object.hash(key, control, shift, alt);
+}
+
+/// The keys of all actions, with the changes that the user made.
+abstract final class ReaderShortcuts {
+  static final Map<ReaderShortcutAction, List<KeyCombo>> defaults = {
+    ReaderShortcutAction.openFile: [
+      KeyCombo(LogicalKeyboardKey.keyO, control: true),
+    ],
+    ReaderShortcutAction.save: [
+      KeyCombo(LogicalKeyboardKey.keyS, control: true),
+    ],
+    ReaderShortcutAction.saveCopy: [
+      KeyCombo(LogicalKeyboardKey.keyS, control: true, shift: true),
+    ],
+    ReaderShortcutAction.print: [
+      KeyCombo(LogicalKeyboardKey.keyP, control: true),
+    ],
+    ReaderShortcutAction.closeTab: [
+      KeyCombo(LogicalKeyboardKey.keyW, control: true),
+    ],
+    ReaderShortcutAction.nextTab: [
+      KeyCombo(LogicalKeyboardKey.tab, control: true),
+    ],
+    ReaderShortcutAction.previousTab: [
+      KeyCombo(LogicalKeyboardKey.tab, control: true, shift: true),
+    ],
+    ReaderShortcutAction.toggleExplorer: [
+      KeyCombo(LogicalKeyboardKey.keyE, control: true),
+    ],
+    ReaderShortcutAction.openSettings: [
+      KeyCombo(LogicalKeyboardKey.comma, control: true),
+    ],
+    ReaderShortcutAction.openShortcuts: [KeyCombo(LogicalKeyboardKey.f1)],
+    ReaderShortcutAction.nextPage: [
+      KeyCombo(LogicalKeyboardKey.arrowRight),
+      KeyCombo(LogicalKeyboardKey.pageDown),
+    ],
+    ReaderShortcutAction.previousPage: [
+      KeyCombo(LogicalKeyboardKey.arrowLeft),
+      KeyCombo(LogicalKeyboardKey.pageUp),
+    ],
+    ReaderShortcutAction.nextScreen: [KeyCombo(LogicalKeyboardKey.space)],
+    ReaderShortcutAction.previousScreen: [
+      KeyCombo(LogicalKeyboardKey.space, shift: true),
+    ],
+    ReaderShortcutAction.firstPage: [KeyCombo(LogicalKeyboardKey.home)],
+    ReaderShortcutAction.lastPage: [KeyCombo(LogicalKeyboardKey.end)],
+    ReaderShortcutAction.goToPage: [
+      KeyCombo(LogicalKeyboardKey.keyG, control: true),
+    ],
+    ReaderShortcutAction.historyBack: [
+      KeyCombo(LogicalKeyboardKey.arrowLeft, alt: true),
+    ],
+    ReaderShortcutAction.historyForward: [
+      KeyCombo(LogicalKeyboardKey.arrowRight, alt: true),
+    ],
+    ReaderShortcutAction.showThumbnails: [
+      KeyCombo(LogicalKeyboardKey.keyT, control: true),
+    ],
+    ReaderShortcutAction.openSearch: [
+      KeyCombo(LogicalKeyboardKey.keyF, control: true),
+    ],
+    ReaderShortcutAction.nextMatch: [KeyCombo(LogicalKeyboardKey.f3)],
+    ReaderShortcutAction.previousMatch: [
+      KeyCombo(LogicalKeyboardKey.f3, shift: true),
+    ],
+    ReaderShortcutAction.zoomIn: [
+      KeyCombo(LogicalKeyboardKey.equal, control: true),
+      KeyCombo(LogicalKeyboardKey.add, control: true),
+      KeyCombo(LogicalKeyboardKey.numpadAdd, control: true),
+      KeyCombo(LogicalKeyboardKey.equal, control: true, shift: true),
+      KeyCombo(LogicalKeyboardKey.add, control: true, shift: true),
+    ],
+    ReaderShortcutAction.zoomOut: [
+      KeyCombo(LogicalKeyboardKey.minus, control: true),
+      KeyCombo(LogicalKeyboardKey.numpadSubtract, control: true),
+    ],
+    ReaderShortcutAction.resetZoom: [
+      KeyCombo(LogicalKeyboardKey.digit0, control: true),
+      KeyCombo(LogicalKeyboardKey.numpad0, control: true),
+    ],
+    ReaderShortcutAction.toggleSinglePage: [
+      KeyCombo(LogicalKeyboardKey.digit1, control: true),
+    ],
+    ReaderShortcutAction.toggleTwoPages: [
+      KeyCombo(LogicalKeyboardKey.digit2, control: true),
+    ],
+    ReaderShortcutAction.fitPage: [
+      KeyCombo(LogicalKeyboardKey.digit3, control: true),
+    ],
+    ReaderShortcutAction.cropMargins: [
+      KeyCombo(LogicalKeyboardKey.digit4, control: true),
+    ],
+    ReaderShortcutAction.toggleAutoScroll: [
+      KeyCombo(LogicalKeyboardKey.keyA, control: true, shift: true),
+    ],
+    ReaderShortcutAction.rotateClockwise: [KeyCombo(LogicalKeyboardKey.keyR)],
+    ReaderShortcutAction.rotateCounterclockwise: [
+      KeyCombo(LogicalKeyboardKey.keyR, shift: true),
+    ],
+    ReaderShortcutAction.openFilters: [
+      KeyCombo(LogicalKeyboardKey.keyD, control: true),
+    ],
+    ReaderShortcutAction.toggleFullScreen: [KeyCombo(LogicalKeyboardKey.f11)],
+    ReaderShortcutAction.toggleToolbar: [
+      KeyCombo(LogicalKeyboardKey.keyT, alt: true),
+      KeyCombo(LogicalKeyboardKey.f10),
+    ],
+    ReaderShortcutAction.escape: [KeyCombo(LogicalKeyboardKey.escape)],
+    ReaderShortcutAction.toggleBookmarkCurrentPage: [
+      KeyCombo(LogicalKeyboardKey.keyB, control: true),
+    ],
+    ReaderShortcutAction.toggleBookmarkPanel: [
+      KeyCombo(LogicalKeyboardKey.keyB, shift: true),
+    ],
+    ReaderShortcutAction.cutBookmark: [
+      KeyCombo(LogicalKeyboardKey.keyX, control: true),
+    ],
+    ReaderShortcutAction.pasteBookmark: [
+      KeyCombo(LogicalKeyboardKey.keyV, control: true),
+    ],
+    ReaderShortcutAction.highlight: [
+      KeyCombo(LogicalKeyboardKey.keyH, control: true, shift: true),
+    ],
+    ReaderShortcutAction.underline: [
+      KeyCombo(LogicalKeyboardKey.keyU, control: true),
+    ],
+    ReaderShortcutAction.addNote: [
+      KeyCombo(LogicalKeyboardKey.keyM, control: true),
+    ],
+    ReaderShortcutAction.showMarks: [
+      KeyCombo(LogicalKeyboardKey.keyM, control: true, shift: true),
+    ],
+    ReaderShortcutAction.toggleMarkup: [
+      KeyCombo(LogicalKeyboardKey.keyH, control: true),
+    ],
+    ReaderShortcutAction.undoMarkup: [
+      KeyCombo(LogicalKeyboardKey.keyZ, control: true),
+    ],
+    ReaderShortcutAction.redoMarkup: [
+      KeyCombo(LogicalKeyboardKey.keyY, control: true),
+      KeyCombo(LogicalKeyboardKey.keyZ, control: true, shift: true),
+    ],
+    ReaderShortcutAction.deleteSelectedMarkup: [
+      KeyCombo(LogicalKeyboardKey.delete),
+      KeyCombo(LogicalKeyboardKey.backspace),
+    ],
+  };
+
+  static const _escape = KeyCombo(LogicalKeyboardKey.escape);
+  static final Map<ReaderShortcutAction, List<KeyCombo>> _changed = {};
+  static Map<KeyCombo, ReaderShortcutAction>? _byKeys;
+
+  static List<KeyCombo> keysFor(ReaderShortcutAction action) =>
+      _changed[action] ?? defaults[action]!;
+
+  static bool isChanged(ReaderShortcutAction action) =>
+      _changed.containsKey(action);
+
+  static bool get anyChanged => _changed.isNotEmpty;
+
+  static ReaderShortcutAction? actionFor(KeyCombo keys) {
+    // What the user chose wins over a default of a later version.
+    final map = _byKeys ??= {
+      for (final action in ReaderShortcutAction.values)
+        if (!isChanged(action))
+          for (final keys in defaults[action]!) keys: action,
+      for (final MapEntry(:key, :value) in _changed.entries)
+        for (final keys in value) keys: key,
+    };
+    return map[keys];
+  }
+
+  /// Gives [action] the key [keys], or none. An action that had it loses it.
+  static void assign(ReaderShortcutAction action, KeyCombo? keys) {
+    if (keys?.problem != null) return;
+    final other = keys == null ? null : actionFor(keys);
+    if (other != null && other != action) {
+      _set(other, [
+        for (final own in keysFor(other))
+          if (own != keys) own,
+      ]);
+    }
+    _set(action, [
+      ?keys,
+      // There is always a way out.
+      if (action == ReaderShortcutAction.escape) _escape,
+    ]);
+  }
+
+  /// Gives [action] its default keys back, also when another action has them now.
+  static void reset(ReaderShortcutAction action) {
+    for (final keys in defaults[action]!) {
+      final other = actionFor(keys);
+      if (other != null && other != action) {
+        _set(other, [
+          for (final own in keysFor(other))
+            if (own != keys) own,
+        ]);
+      }
+    }
+    _set(action, defaults[action]!);
+  }
+
+  static void resetAll() {
+    _changed.clear();
+    _byKeys = null;
+  }
+
+  static void _set(ReaderShortcutAction action, List<KeyCombo> keys) {
+    if (_sameKeys(keys, defaults[action]!)) {
+      _changed.remove(action);
+    } else {
+      _changed[action] = keys;
+    }
+    _byKeys = null;
+  }
+
+  static bool _sameKeys(List<KeyCombo> a, List<KeyCombo> b) =>
+      a.length == b.length && a.every(b.contains);
+
+  static String encode() => jsonEncode({
+    for (final MapEntry(:key, :value) in _changed.entries)
+      key.name: [for (final keys in value) keys._encode()],
+  });
+
+  /// Takes what [encode] returned. Anything that isn't understood keeps its default.
+  static void restore(String? raw) {
+    resetAll();
+    if (raw == null || raw.isEmpty) return;
+    try {
+      final all = jsonDecode(raw);
+      if (all is! Map) return;
+      for (final action in ReaderShortcutAction.values) {
+        final list = all[action.name];
+        if (list is! List) continue;
+        _changed[action] = [
+          for (final item in list)
+            if (KeyCombo._decode(item) case final keys?
+                when keys.problem == null)
+              keys,
+          if (action == ReaderShortcutAction.escape) _escape,
+        ];
+      }
+    } on FormatException {
+      // The defaults stay.
+    }
+  }
+
+  /// The first key of [action], such as `Ctrl+B`, or nothing when it has none.
+  static String hintFor(ReaderShortcutAction action) =>
+      keysFor(action).firstOrNull?.label ?? '';
 
   /// Formats a button tooltip with its shortcut hint on desktop/Windows
   /// (e.g. `Bookmarks (Shift+B)`), or clean descriptive label on touch.
@@ -286,47 +471,43 @@ abstract final class ReaderShortcuts {
     return ctx.findAncestorWidgetOfExactType<EditableText>() != null;
   }
 
-  /// Resolves [event] to a [ReaderShortcutAction], returning `null` if the
-  /// event should be ignored (key-up, unsupported repeat, text field focused,
-  /// or no binding matches).
+  static final Set<LogicalKeyboardKey> _functionKeys = {
+    for (var i = 0; i < 12; i++)
+      LogicalKeyboardKey(LogicalKeyboardKey.f1.keyId + i),
+  };
+
+  /// The action of a key that was pressed, or null when it has none here. While the user
+  /// types, only Esc and the function keys do something.
+  static ReaderShortcutAction? resolveKey(
+    LogicalKeyboardKey key, {
+    required bool readerOpen,
+    bool repeat = false,
+    bool? typing,
+  }) {
+    final action = actionFor(KeyCombo.pressed(key));
+    if (action == null ||
+        repeat && !action.allowRepeat ||
+        !readerOpen && !action.allowInLibrary) {
+      return null;
+    }
+    if (action != ReaderShortcutAction.escape &&
+        !_functionKeys.contains(key) &&
+        (typing ?? isTextInputFocused())) {
+      return null;
+    }
+    return action;
+  }
+
   static ReaderShortcutAction? resolve(
     KeyEvent event, {
     required bool readerOpen,
     bool? textInputFocusedOverride,
-  }) {
-    final isDown = event is KeyDownEvent;
-    final isRepeat = event is KeyRepeatEvent;
-    if (!isDown && !isRepeat) return null;
-
-    final pressed = HardwareKeyboard.instance.logicalKeysPressed;
-    final isControl =
-        pressed.contains(LogicalKeyboardKey.controlLeft) ||
-        pressed.contains(LogicalKeyboardKey.controlRight);
-    final isShift =
-        pressed.contains(LogicalKeyboardKey.shiftLeft) ||
-        pressed.contains(LogicalKeyboardKey.shiftRight);
-    final isAlt =
-        pressed.contains(LogicalKeyboardKey.altLeft) ||
-        pressed.contains(LogicalKeyboardKey.altRight);
-
-    final typing = textInputFocusedOverride ?? isTextInputFocused();
-
-    for (final binding in defaults) {
-      if (!binding.matches(
-        event.logicalKey,
-        isControl: isControl,
-        isShift: isShift,
-        isAlt: isAlt,
-      )) {
-        continue;
-      }
-      if (isRepeat && !binding.allowRepeat) return null;
-      if (!readerOpen && !binding.allowInLibrary) return null;
-      if (typing && binding.action != ReaderShortcutAction.escape) {
-        return null;
-      }
-      return binding.action;
-    }
-    return null;
-  }
+  }) => event is KeyUpEvent
+      ? null
+      : resolveKey(
+          event.logicalKey,
+          readerOpen: readerOpen,
+          repeat: event is KeyRepeatEvent,
+          typing: textInputFocusedOverride,
+        );
 }

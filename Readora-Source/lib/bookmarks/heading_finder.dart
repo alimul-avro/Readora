@@ -84,6 +84,14 @@ List<BookmarkEntry> findHeadings(List<List<TextLine>> pages) {
   ]);
 }
 
+/// The heading that a page is about, or null when it has none.
+String? headingOfPage(List<TextLine> lines) {
+  final headings = findHeadings([lines]);
+  if (headings.isEmpty) return null;
+  final title = headings.first.title;
+  return title.length > 80 ? '${title.substring(0, 80).trim()}…' : title;
+}
+
 /// The lines of a page with the height of their letters. Letters that are always higher or
 /// lower than others don't count, so that lines of the same font get the same size.
 List<TextLine> linesOfPage(PdfPageText page) {

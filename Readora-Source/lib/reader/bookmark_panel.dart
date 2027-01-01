@@ -8,6 +8,8 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import 'reader_shortcuts.dart';
+
 import '../bookmarks/bookmark_destinations.dart';
 import '../bookmarks/bookmark_move_engine.dart';
 import '../ui/liquid_glass.dart';
@@ -1330,12 +1332,15 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
             icon: const Icon(Icons.chevron_right),
           ),
           IconButton(
-            tooltip: 'Add bookmark (Ctrl+B)',
+            tooltip: 'Add bookmark',
             onPressed: widget.busy ? null : widget.onAdd,
             icon: const Icon(Icons.add),
           ),
           IconButton(
-            tooltip: 'Collapse to bubble (Shift+B)',
+            tooltip: ReaderShortcuts.tooltip(
+              'Collapse to bubble',
+              ReaderShortcutAction.toggleBookmarkPanel,
+            ),
             onPressed: widget.onClose,
             icon: const Icon(Icons.close),
           ),
@@ -1491,7 +1496,10 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
           if (widget.canUndoMove || widget.canRedoMove) ...[
             GlassIconButton(
               icon: Icons.undo,
-              tooltip: 'Undo bookmark move (Ctrl+Z)',
+              tooltip: ReaderShortcuts.tooltip(
+                'Undo bookmark move',
+                ReaderShortcutAction.undoMarkup,
+              ),
               size: 30,
               iconSize: 16,
               onPressed: widget.canUndoMove && !widget.busy
@@ -1500,7 +1508,10 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
             ),
             GlassIconButton(
               icon: Icons.redo,
-              tooltip: 'Redo bookmark move (Ctrl+Y)',
+              tooltip: ReaderShortcuts.tooltip(
+                'Redo bookmark move',
+                ReaderShortcutAction.redoMarkup,
+              ),
               size: 30,
               iconSize: 16,
               onPressed: widget.canRedoMove && !widget.busy
@@ -1565,14 +1576,17 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
           const SizedBox(width: 2),
           GlassIconButton(
             icon: Icons.add,
-            tooltip: 'Add bookmark at current page (Ctrl+B)',
+            tooltip: 'Add bookmark at current page',
             size: 32,
             iconSize: 18,
             onPressed: widget.busy ? null : widget.onAdd,
           ),
           GlassIconButton(
             icon: Icons.close_fullscreen_rounded,
-            tooltip: 'Collapse to bookmark bubble (Shift+B)',
+            tooltip: ReaderShortcuts.tooltip(
+              'Collapse to bookmark bubble',
+              ReaderShortcutAction.toggleBookmarkPanel,
+            ),
             size: 32,
             iconSize: 16,
             onPressed: widget.onClose,

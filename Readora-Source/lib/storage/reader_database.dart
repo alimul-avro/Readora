@@ -264,6 +264,10 @@ class ReaderDatabase extends GeneratedDatabase {
           'UPDATE bookmark_overrides SET document_id=? WHERE document_id=?',
           [newId, oldId],
         );
+        await customStatement(
+          'UPDATE OR REPLACE settings SET key=? WHERE key=?',
+          ['view:$newId', 'view:$oldId'],
+        );
         await customStatement('DELETE FROM documents WHERE id=?', [oldId]);
       }
     });
@@ -309,6 +313,7 @@ class ReaderDatabase extends GeneratedDatabase {
         'DELETE FROM bookmark_overrides WHERE document_id=?',
         [id],
       );
+      await customStatement('DELETE FROM settings WHERE key=?', ['view:$id']);
       await customStatement('DELETE FROM documents WHERE id=?', [id]);
     });
   }

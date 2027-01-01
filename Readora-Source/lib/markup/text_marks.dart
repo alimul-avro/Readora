@@ -68,6 +68,29 @@ class TextMark {
       'readora-${DateTime.now().microsecondsSinceEpoch}-${_last++}';
 }
 
+/// Lists [marks] as text, in the order of the PDF.
+String marksToText(String title, Iterable<TextMark> marks) {
+  final sorted = marks.toList()
+    ..sort((a, b) {
+      if (a.page != b.page) return a.page.compareTo(b.page);
+      if (a.rects.isEmpty || b.rects.isEmpty) return 0;
+      return b.rects.first.$4.compareTo(a.rects.first.$4);
+    });
+  final lines = [title];
+  var page = 0;
+  for (final mark in sorted) {
+    if (mark.page != page) {
+      page = mark.page;
+      lines.addAll(['', 'Page $page']);
+    }
+    final text = mark.text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    lines.add(
+      text.isEmpty ? '- ${mark.kind.label}' : '- ${mark.kind.label}: $text',
+    );
+  }
+  return '${lines.join('\r\n')}\r\n';
+}
+
 /// The size of the sign of a note.
 const double noteSize = 20;
 

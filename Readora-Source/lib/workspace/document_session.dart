@@ -10,6 +10,7 @@ import '../markup/markup_controller.dart';
 import '../markup/text_marks.dart';
 import '../navigation/reading_history.dart';
 import '../reader/bookmark_tree_state.dart';
+import '../reader/document_view.dart';
 import '../reader/view_mode.dart';
 
 /// Multi-document workspace behavior selectable in Settings.
@@ -113,6 +114,8 @@ class DocumentSession {
   bool openingViewer = true;
   bool viewerDetachedForSave = false;
   ReadingDestination? pendingRestore;
+
+  DocumentView view = const DocumentView();
 
   List<PdfOutlineNode> outline = <PdfOutlineNode>[];
   List<BookmarkMoveNode<PdfOutlineNode>> bookmarkTree = const [];

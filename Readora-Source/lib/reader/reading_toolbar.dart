@@ -14,10 +14,17 @@ import 'view_mode.dart';
 
 /// One more entry of the "More" menu.
 class ReaderMenuAction {
-  const ReaderMenuAction(this.label, this.onSelected, {this.checked});
+  const ReaderMenuAction(
+    this.label,
+    this.onSelected, {
+    this.checked,
+    this.shortcut,
+  });
 
   final String label;
   final VoidCallback onSelected;
+
+  final ReaderShortcutAction? shortcut;
 
   /// Null when it isn't a switch.
   final bool? checked;
@@ -167,6 +174,11 @@ class UnifiedReadingToolbar extends StatelessWidget {
   final VoidCallback onCloseDocument;
 
   bool get _showShortcutHints => !Platform.isAndroid;
+
+  String _toolLabel(ReaderMenuAction tool) => switch (tool.shortcut) {
+    final shortcut? => _tip(tool.label, shortcut),
+    null => tool.label,
+  };
 
   String _tip(String label, ReaderShortcutAction action) =>
       ReaderShortcuts.tooltip(label, action, showShortcut: _showShortcutHints);
@@ -573,7 +585,7 @@ class UnifiedReadingToolbar extends StatelessWidget {
       ),
       PopupMenuItem(
         value: 'resetZoom',
-        child: Text(_showShortcutHints ? 'Reset zoom (Ctrl+0)' : 'Reset zoom'),
+        child: Text(_tip('Reset zoom', ReaderShortcutAction.resetZoom)),
       ),
       CheckedPopupMenuItem(
         value: 'single',
@@ -590,10 +602,10 @@ class UnifiedReadingToolbar extends StatelessWidget {
           CheckedPopupMenuItem(
             value: '$index',
             checked: checked,
-            child: Text(tool.label),
+            child: Text(_toolLabel(tool)),
           )
         else
-          PopupMenuItem(value: '$index', child: Text(tool.label)),
+          PopupMenuItem(value: '$index', child: Text(_toolLabel(tool))),
       const PopupMenuDivider(),
       CheckedPopupMenuItem(
         value: 'dockTop',
