@@ -18,7 +18,9 @@ import 'bookmarks/bookmark_move_engine.dart';
 import 'bookmarks/outline_edit.dart';
 import 'bookmarks/safe_copy.dart';
 import 'bookmarks/safe_save.dart';
-import 'core/services/github_update_service.dart';
+import 'core/app_version.dart';
+import 'core/services/app_updater.dart';
+import 'core/services/update_widgets.dart';
 import 'explorer/explorer_service.dart';
 import 'explorer/mini_explorer.dart';
 import 'library/library_panel.dart';
@@ -48,13 +50,6 @@ import 'ui/liquid_glass.dart';
 import 'workspace/document_session.dart';
 import 'workspace/tab_bar.dart';
 import 'workspace/workspace_layout.dart';
-
-/// Version shown in the About dialog and used for update checks. The release
-/// workflow sets this from `pubspec.yaml` with `--dart-define=READORA_VERSION`.
-const String readoraAppVersion = String.fromEnvironment(
-  'READORA_VERSION',
-  defaultValue: '1.1.0',
-);
 
 Future<Uint8List> _readFileBytesInIsolate(String path) =>
     Isolate.run(() => File(path).readAsBytesSync());
@@ -88,14 +83,12 @@ class _ReadoraAppState extends State<ReadoraApp> {
     driftDatabase(name: 'readora'),
   );
   ThemeMode themeMode = ThemeMode.system;
-  bool _autoUpdateEnabled = true;
-  String? _skippedUpdateVersion;
 
   @override
   void initState() {
     super.initState();
     _loadTheme();
-    _loadUpdatePrefs();
+    if (_isFirstWindow) unawaited(_keepOldUpdateChoice());
   }
 
   Future<void> _loadTheme() async {
@@ -114,37 +107,18 @@ class _ReadoraAppState extends State<ReadoraApp> {
     }
   }
 
-  Future<void> _loadUpdatePrefs() async {
+  bool get _isFirstWindow => !(widget.initialLaunch?.newWindow ?? false);
+
+  /// Versions before 1.2 kept the update switch in the database.
+  Future<void> _keepOldUpdateChoice() async {
+    const key = 'github_auto_update_enabled';
     try {
-      final enabledRaw = await database.setting('github_auto_update_enabled');
-      final skippedRaw = await database.setting('github_skipped_version');
-      if (!mounted) return;
-      setState(() {
-        _autoUpdateEnabled = enabledRaw != 'false';
-        _skippedUpdateVersion = (skippedRaw != null && skippedRaw.isNotEmpty)
-            ? skippedRaw
-            : null;
-      });
+      if (await database.setting(key) != 'false') return;
+      await AppUpdater.instance.setAuto(false);
+      await database.setSetting(key, '');
     } catch (_) {
-      // Ignore missing settings.
+      // The switch is then on, but nothing goes online without an answer.
     }
-  }
-
-  Future<void> _setAutoUpdateEnabled(bool enabled) async {
-    setState(() => _autoUpdateEnabled = enabled);
-    try {
-      await database.setSetting(
-        'github_auto_update_enabled',
-        enabled ? 'true' : 'false',
-      );
-    } catch (_) {}
-  }
-
-  Future<void> _skipUpdateVersion(String tag) async {
-    setState(() => _skippedUpdateVersion = tag);
-    try {
-      await database.setSetting('github_skipped_version', tag);
-    } catch (_) {}
   }
 
   Future<void> changeTheme(ThemeMode mode) async {
@@ -181,16 +155,10 @@ class _ReadoraAppState extends State<ReadoraApp> {
         themeMode: themeMode,
         onThemeChanged: changeTheme,
         initialLaunch: widget.initialLaunch,
-        autoUpdateEnabled: _autoUpdateEnabled,
-        onAutoUpdateChanged: _setAutoUpdateEnabled,
       ),
-      builder: (context, child) => AutoUpdateGate(
-        repoName: 'Readora',
-        currentVersion: readoraAppVersion,
-        enabled: _autoUpdateEnabled,
-        skippedVersion: _skippedUpdateVersion,
-        onSkipVersion: (tag) => unawaited(_skipUpdateVersion(tag)),
-        onBeforeRestart: database.close,
+      builder: (context, child) => UpdateGate(
+        active: _isFirstWindow,
+        beforeRestart: database.close,
         child: child ?? const SizedBox.shrink(),
       ),
     );
@@ -204,16 +172,12 @@ class ReaderScreen extends StatefulWidget {
     required this.themeMode,
     required this.onThemeChanged,
     this.initialLaunch,
-    this.autoUpdateEnabled = true,
-    this.onAutoUpdateChanged,
   });
 
   final ReaderDatabase database;
   final ThemeMode themeMode;
   final Future<void> Function(ThemeMode mode) onThemeChanged;
   final ParsedLaunchArgs? initialLaunch;
-  final bool autoUpdateEnabled;
-  final Future<void> Function(bool enabled)? onAutoUpdateChanged;
 
   @override
   State<ReaderScreen> createState() => _ReaderScreenState();
@@ -1780,7 +1744,7 @@ class _ReaderScreenState extends State<ReaderScreen>
             ),
             const SizedBox(height: 16),
             Text(
-              'Version $readoraAppVersion · Liquid Glass Edition',
+              'Version $kAppVersion · Liquid Glass Edition',
               style: Theme.of(dialogContext).textTheme.labelLarge
                   ?.copyWith(fontWeight: FontWeight.w600),
             ),
@@ -1807,7 +1771,6 @@ class _ReaderScreenState extends State<ReaderScreen>
   Future<void> showSettings() async {
     toolbarVisibility.setDialogOpen(true);
     try {
-      var localAutoUpdate = widget.autoUpdateEnabled;
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(
@@ -2077,39 +2040,9 @@ class _ReaderScreenState extends State<ReaderScreen>
                           color: scheme.primary,
                         ),
                       ),
-                      SwitchListTile(
-                        dense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                        ),
-                        title: const Text(
-                          'Check for GitHub updates automatically',
-                        ),
-                        value: localAutoUpdate,
-                        onChanged: (v) {
-                          localAutoUpdate = v;
-                          unawaited(widget.onAutoUpdateChanged?.call(v));
-                          setDialogState(() {});
-                        },
-                      ),
-                      ListTile(
-                        dense: true,
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                        ),
-                        leading: const Icon(
-                          Icons.system_update_alt_rounded,
-                          size: 19,
-                        ),
-                        title: const Text('Check for updates now…'),
-                        subtitle: const Text(
-                          'Current version: v$readoraAppVersion',
-                          style: TextStyle(fontSize: 11),
-                        ),
-                        onTap: () {
-                          Navigator.pop(dialogContext);
-                          unawaited(_checkForUpdatesManually());
-                        },
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 6),
+                        child: UpdateSettings(),
                       ),
                       ListTile(
                         dense: true,
@@ -2152,69 +2085,6 @@ class _ReaderScreenState extends State<ReaderScreen>
           },
         ),
       );
-    } finally {
-      toolbarVisibility.setDialogOpen(false);
-    }
-  }
-
-  Future<void> _checkForUpdatesManually() async {
-    final progressId = _notifications.notify(
-      message: 'Checking GitHub releases…',
-      kind: ReadoraNotificationKind.progress,
-    );
-    final res = await GitHubUpdateService.checkForUpdate(
-      owner: 'alimul-avro',
-      repo: 'Readora',
-      currentVersion: readoraAppVersion,
-    );
-    _notifications.dismissById(progressId);
-    if (!mounted) return;
-    if (res.error != null) {
-      notice(res.error!, kind: ReadoraNotificationKind.warning);
-      return;
-    }
-    final release = res.release;
-    if (release == null) {
-      notice(
-        'Readora v$readoraAppVersion is up to date.',
-        kind: ReadoraNotificationKind.success,
-      );
-      return;
-    }
-    toolbarVisibility.setDialogOpen(true);
-    try {
-      final install = await showDialog<bool>(
-        context: context,
-        builder: (dialogContext) => GlassDialog(
-          title: Text('Update ${release.tagName} Available'),
-          content: Text(
-            Platform.isWindows && release.windowsZipUrl != null
-                ? 'Download, verify SHA-256 checksum, and install ${release.tagName}?'
-                : 'Open release ${release.tagName} to download the updated package?',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('Later'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, true),
-              child: const Text('Update'),
-            ),
-          ],
-        ),
-      );
-      if (install == true && mounted) {
-        final ok = await GitHubUpdateService.applyUpdate(
-          release,
-          'Readora',
-          onBeforeRestart: database.close,
-          onError: (msg) => notice(msg, kind: ReadoraNotificationKind.error),
-        );
-        if (!ok && mounted) {
-          notice('Download from: ${release.htmlUrl}');
-        }
-      }
     } finally {
       toolbarVisibility.setDialogOpen(false);
     }

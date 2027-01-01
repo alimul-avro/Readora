@@ -59,6 +59,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        AppUpdates.attach(this, flutterEngine)
         // Primary SAF channel (kept first for contract consistency).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.readora/saf").setMethodCallHandler { call, result ->
             val arguments = call.arguments as? Map<*, *>
