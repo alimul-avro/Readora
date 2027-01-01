@@ -39,7 +39,7 @@ function Shot($name) {
 }
 function Wait($what, [scriptblock]$test, $seconds = 90) {
   for ($i = 0; $i -lt $seconds * 2; $i++) { $r = & $test; if ($r) { "ok: $what"; return }; Start-Sleep -Milliseconds 500 }
-  Shot 'failed'; throw "Timed out: $what"
+  Shot 'failed'; State | ForEach-Object { Get-Content $_; Get-ChildItem $_.Directory -Recurse -Depth 2 | Select-Object -Expand FullName }; throw "Timed out: $what"
 }
 function Running { Get-Process ([IO.Path]::GetFileNameWithoutExtension($exe)) -ErrorAction SilentlyContinue }
 function Version($d) { (Get-Item "$d/$exe").VersionInfo.ProductVersion -replace '\+.*' }

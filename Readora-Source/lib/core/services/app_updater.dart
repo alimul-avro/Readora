@@ -450,6 +450,10 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
             'Expand-Archive -LiteralPath ${quoted(zip.path)} '
             '-DestinationPath ${quoted(to.path)} -Force',
       ],
+      // PowerShell 7 leaves a path that this older one can't use, when it started the app.
+      environment: {
+        'PSModulePath': '$root\\System32\\WindowsPowerShell\\v1.0\\Modules',
+      },
     );
     if (result.exitCode != 0) throw const UpdateError(UpdateProblem.notSaved);
     return to.path;
