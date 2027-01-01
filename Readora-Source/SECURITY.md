@@ -11,3 +11,10 @@
 - Digitally signed PDFs are refused for changes so signatures are never invalidated. So are PDFs whose author forbids changes.
 - **Set a password** encrypts the whole PDF with AES-256 (PDF 2.0, revision 6). Passwords are kept in memory until Readora closes and are never stored or logged. Changes saved later are encrypted too. Copies made before stay unprotected, and on Android the app's own cached copy is replaced by the protected one.
 - Android uses scoped Storage Access Framework (SAF) URI grants rather than broad external storage permissions.
+
+## App lock and passwords
+
+- The app lock stores only a salted PBKDF2 hash of the PIN. It keeps others out of the app. It does not encrypt PDFs, which other programs can still open.
+- To protect a PDF itself, give it a password (AES-256). Readora keeps passwords only in memory.
+- Pages that were deleted from a PDF stay inside the file, out of sight, until **Make smaller** writes a new one. Share the smaller PDF when the deleted pages are private.
+- Cover pictures are kept in the app's cache. PDFs with a password get none.

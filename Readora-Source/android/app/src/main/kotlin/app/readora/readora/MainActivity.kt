@@ -42,6 +42,7 @@ import java.util.concurrent.Executors
 class MainActivity : FlutterActivity() {
     private val executor = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+    private val speaker by lazy { Speaker(this) }
 
     private data class PendingSave(
         val path: String,
@@ -105,6 +106,23 @@ class MainActivity : FlutterActivity() {
                     } catch (error: Exception) {
                         result.error("print", error.message ?: "Printing is unavailable.", null)
                     }
+                }
+                "speak" -> {
+                    val text = arguments?.get("text") as? String ?: ""
+                    val rate = (arguments?.get("rate") as? Number)?.toFloat() ?: 1f
+                    speaker.speak(text, rate, arguments?.get("language") as? String, result)
+                }
+                "stopSpeaking" -> {
+                    speaker.stop()
+                    result.success(null)
+                }
+                "hasFingerprint" -> result.success(Fingerprint.available(this))
+                "authenticate" -> Fingerprint.ask(this, result)
+                "hideInRecents" -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        setRecentsScreenshotEnabled(arguments?.get("hide") != true)
+                    }
+                    result.success(null)
                 }
                 "canWrite" -> runIo(result) {
                     val uri = contentUri(arguments?.get("uri"))
@@ -878,6 +896,7 @@ class MainActivity : FlutterActivity() {
         pendingOpenResult = null
         pendingTreeResult?.error("saf_io", "The folder picker was closed before a folder was chosen.", null)
         pendingTreeResult = null
+        speaker.close()
         executor.shutdown()
         super.onDestroy()
     }

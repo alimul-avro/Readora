@@ -7,9 +7,10 @@ enum MarkupTool {
   select,
   rectangle,
   circle,
-  line;
+  line,
+  pen;
 
-  bool get isDrawingTool => this == rectangle || this == circle || this == line;
+  bool get isDrawingTool => this != none && this != select;
 
   String get label => switch (this) {
     MarkupTool.none => 'Off',
@@ -17,6 +18,7 @@ enum MarkupTool {
     MarkupTool.rectangle => 'Rectangle',
     MarkupTool.circle => 'Circle',
     MarkupTool.line => 'Line',
+    MarkupTool.pen => 'Pen',
   };
 
   static MarkupTool fromName(String? value) => MarkupTool.values.firstWhere(
@@ -77,6 +79,7 @@ class MarkupShape {
     this.strokeWidth = MarkupPalette.defaultStrokeWidth,
     this.filled = false,
     this.opacity = MarkupPalette.defaultStrokeOpacity,
+    this.points = const [],
   });
 
   final String id;
@@ -105,6 +108,51 @@ class MarkupShape {
   /// Stroke opacity (0.1..1.0).
   final double opacity;
 
+  /// What the pen drew: x and y of each point in turn. The corners then hold all of them.
+  final List<double> points;
+
+  /// Another point of a pen that is still drawing. [points] must be a list of its own.
+  MarkupShape extended(double x, double y) {
+    if (_hypot(x - points[points.length - 2], y - points.last) < .6) {
+      return this;
+    }
+    points
+      ..add(x)
+      ..add(y);
+    return copyWith(
+      x1: math.min(x1, x),
+      y1: math.min(y1, y),
+      x2: math.max(x2, x),
+      y2: math.max(y2, y),
+    );
+  }
+
+  /// As it is after its page, which is shown as [width] by [height], was turned clockwise.
+  MarkupShape turned(int quarterTurns, double width, double height) {
+    var shape = this;
+    var high = height, wide = width;
+    for (var turn = 0; turn < quarterTurns % 4; turn++) {
+      final h = high;
+      final corners = [h - shape.y1, shape.x1, h - shape.y2, shape.x2];
+      final pen = shape.type == MarkupTool.pen;
+      shape = shape.copyWith(
+        x1: pen ? math.min(corners[0], corners[2]) : corners[0],
+        y1: corners[1],
+        x2: pen ? math.max(corners[0], corners[2]) : corners[2],
+        y2: corners[3],
+        points: [
+          for (var i = 0; i + 1 < shape.points.length; i += 2) ...[
+            h - shape.points[i + 1],
+            shape.points[i],
+          ],
+        ],
+      );
+      high = wide;
+      wide = h;
+    }
+    return shape;
+  }
+
   double get left => math.min(x1, x2);
   double get top => math.min(y1, y2);
   double get right => math.max(x1, x2);
@@ -114,7 +162,9 @@ class MarkupShape {
 
   /// Whether the shape is large enough to be persisted (avoids accidental
   /// single-click dust).
-  bool get isSignificant => _hypot(x2 - x1, y2 - y1) >= 4.0;
+  bool get isSignificant => type == MarkupTool.pen
+      ? points.length >= 4
+      : _hypot(x2 - x1, y2 - y1) >= 4.0;
 
   static double _hypot(double dx, double dy) => math.sqrt(dx * dx + dy * dy);
 
@@ -130,6 +180,7 @@ class MarkupShape {
     double? strokeWidth,
     bool? filled,
     double? opacity,
+    List<double>? points,
   }) => MarkupShape(
     id: id ?? this.id,
     page: page ?? this.page,
@@ -142,6 +193,7 @@ class MarkupShape {
     strokeWidth: strokeWidth ?? this.strokeWidth,
     filled: filled ?? this.filled,
     opacity: opacity ?? this.opacity,
+    points: points ?? this.points,
   );
 
   /// Geometric hit test in PDF page coordinate space.
@@ -193,6 +245,22 @@ class MarkupShape {
       case MarkupTool.line:
         return _distanceToSegment(px, py, x1, y1, x2, y2) <= pad;
 
+      case MarkupTool.pen:
+        for (var i = 0; i + 3 < points.length; i += 2) {
+          if (_distanceToSegment(
+                px,
+                py,
+                points[i],
+                points[i + 1],
+                points[i + 2],
+                points[i + 3],
+              ) <=
+              pad) {
+            return true;
+          }
+        }
+        return false;
+
       case MarkupTool.none:
       case MarkupTool.select:
         return false;
@@ -229,6 +297,8 @@ class MarkupShape {
     'strokeWidth': strokeWidth,
     'filled': filled,
     'opacity': opacity,
+    if (points.isNotEmpty)
+      'points': [for (final point in points) (point * 10).roundToDouble() / 10],
   };
 
   String encode() => jsonEncode(toJson());
@@ -240,6 +310,14 @@ class MarkupShape {
       final page = (map['page'] as num?)?.toInt();
       final type = MarkupTool.fromName(map['type'] as String?);
       if (id == null || page == null || page < 1 || !type.isDrawingTool) {
+        return null;
+      }
+      final points = [
+        for (final point in map['points'] as List? ?? const [])
+          (point as num).toDouble(),
+      ];
+      if (type == MarkupTool.pen &&
+          (points.length < 4 || points.length.isOdd)) {
         return null;
       }
       return MarkupShape(
@@ -263,6 +341,7 @@ class MarkupShape {
             ((map['opacity'] as num?)?.toDouble() ??
                     MarkupPalette.defaultStrokeOpacity)
                 .clamp(0.1, 1.0),
+        points: points,
       );
     } catch (_) {
       return null;

@@ -899,6 +899,8 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
       ),
       const PopupMenuItem(value: 'add', child: Text('Add nested bookmark')),
       const PopupMenuItem(value: 'rename', child: Text('Rename')),
+      if (widget.onStructuralAction != null)
+        const PopupMenuItem(value: 'color', child: Text('Color…')),
       const PopupMenuDivider(),
       if (path.last > 0)
         const PopupMenuItem(value: 'up', child: Text('Move up')),
@@ -954,6 +956,7 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
       case 'indent':
       case 'outdent':
       case 'moveToRoot':
+      case 'color':
         if (widget.onStructuralAction != null) {
           await widget.onStructuralAction!(action, row.node.id);
         } else {
@@ -2059,13 +2062,17 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
                                         )
                                       else
                                         Icon(
-                                          current
+                                          current || node.color != null
                                               ? Icons.bookmark
                                               : Icons.bookmark_outline,
                                           size: 15,
-                                          color: current
-                                              ? scheme.primary
-                                              : scheme.onSurfaceVariant,
+                                          color: switch (node.color) {
+                                            final color? => Color(
+                                              0xFF000000 | color,
+                                            ),
+                                            _ when current => scheme.primary,
+                                            _ => scheme.onSurfaceVariant,
+                                          },
                                         ),
                                       const SizedBox(width: 6),
                                       Expanded(

@@ -1,7 +1,10 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../ui/brand_logo.dart';
 import '../ui/liquid_glass.dart';
+import 'covers.dart';
 
 enum LibrarySort { recent, name }
 
@@ -16,6 +19,8 @@ class LibraryPanel extends StatefulWidget {
     required this.onRemove,
     required this.onRelink,
     required this.onOpenPicker,
+    this.onSearchInside,
+    this.covers,
   });
 
   final List<Map<String, Object?>> documents;
@@ -24,6 +29,10 @@ class LibraryPanel extends StatefulWidget {
   final Future<void> Function(String id) onRemove;
   final Future<void> Function(String id) onRelink;
   final VoidCallback onOpenPicker;
+
+  /// Looks for a text inside all PDFs.
+  final VoidCallback? onSearchInside;
+  final Covers? covers;
 
   @override
   State<LibraryPanel> createState() => _LibraryPanelState();
@@ -36,6 +45,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
 
   @override
   void dispose() {
+    widget.covers?.removeListener(_coversChanged);
     search.dispose();
     super.dispose();
   }
@@ -71,6 +81,50 @@ class _LibraryPanelState extends State<LibraryPanel> {
     final date = DateTime.fromMillisecondsSinceEpoch(stamp);
     String two(int v) => v.toString().padLeft(2, '0');
     return '${date.year}-${two(date.month)}-${two(date.day)} ${two(date.hour)}:${two(date.minute)}';
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    widget.covers?.addListener(_coversChanged);
+  }
+
+  void _coversChanged() {
+    if (mounted) setState(() {});
+  }
+
+  /// The first page of the PDF, or a sign as long as there is no picture of it.
+  Widget coverFor(Map<String, Object?> row, {required double width}) {
+    final scheme = Theme.of(context).colorScheme;
+    final color = pinned(row) ? scheme.primary : scheme.onSurfaceVariant;
+    final File? cover = missing(row) ? null : widget.covers?.of(idOf(row));
+    final sign = Center(
+      child: Icon(
+        pinned(row) ? Icons.push_pin : Icons.picture_as_pdf_outlined,
+        size: 20,
+        color: color,
+      ),
+    );
+    return Container(
+      width: width,
+      height: width * 1.3,
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(6),
+      ),
+      child: cover == null
+          ? sign
+          : Image.file(
+              cover,
+              fit: BoxFit.cover,
+              alignment: Alignment.topCenter,
+              cacheWidth: (width * MediaQuery.devicePixelRatioOf(context))
+                  .round(),
+              excludeFromSemantics: true,
+              errorBuilder: (_, _, _) => sign,
+            ),
+    );
   }
 
   Widget menuFor(Map<String, Object?> row) => PopupMenuButton<String>(
@@ -181,6 +235,13 @@ class _LibraryPanelState extends State<LibraryPanel> {
                       ],
                     ),
                     const Spacer(),
+                    if (widget.onSearchInside case final search?)
+                      GlassIconButton(
+                        tooltip: 'Search inside all PDFs',
+                        onPressed: widget.documents.isEmpty ? null : search,
+                        size: 34,
+                        icon: Icons.manage_search,
+                      ),
                     GlassIconButton(
                       tooltip: grid ? 'Show list' : 'Show grid',
                       onPressed: () => setState(() => grid = !grid),
@@ -264,15 +325,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
                                 children: [
                                   Row(
                                     children: [
-                                      Icon(
-                                        pinned(row)
-                                            ? Icons.push_pin
-                                            : Icons.picture_as_pdf_outlined,
-                                        size: 20,
-                                        color: pinned(row)
-                                            ? scheme.primary
-                                            : scheme.onSurfaceVariant,
-                                      ),
+                                      coverFor(row, width: 44),
                                       const Spacer(),
                                       menuFor(row),
                                     ],
@@ -325,27 +378,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(16),
                           ),
-                          leading: Container(
-                            width: 38,
-                            height: 38,
-                            decoration: BoxDecoration(
-                              color:
-                                  (pinned(row)
-                                          ? scheme.primary
-                                          : scheme.onSurfaceVariant)
-                                      .withValues(alpha: 0.12),
-                              borderRadius: BorderRadius.circular(11),
-                            ),
-                            child: Icon(
-                              pinned(row)
-                                  ? Icons.push_pin
-                                  : Icons.picture_as_pdf_outlined,
-                              size: 20,
-                              color: pinned(row)
-                                  ? scheme.primary
-                                  : scheme.onSurfaceVariant,
-                            ),
-                          ),
+                          leading: coverFor(row, width: 34),
                           title: Text(
                             nameOf(row),
                             maxLines: 1,

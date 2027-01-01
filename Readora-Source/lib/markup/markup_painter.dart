@@ -111,6 +111,23 @@ void _paintShape(
       canvas.drawOval(rect, strokePaint);
     case MarkupTool.line:
       canvas.drawLine(p1, p2, strokePaint);
+    case MarkupTool.pen:
+      final path = Path();
+      for (var i = 0; i + 1 < shape.points.length; i += 2) {
+        final point = MarkupCoordinates.pdfToCanvas(
+          pdfX: shape.points[i],
+          pdfY: shape.points[i + 1],
+          pageRect: pageRect,
+          pdfWidth: pdfWidth,
+          pdfHeight: pdfHeight,
+        );
+        if (i == 0) {
+          path.moveTo(point.dx, point.dy);
+        } else {
+          path.lineTo(point.dx, point.dy);
+        }
+      }
+      canvas.drawPath(path, strokePaint);
     case MarkupTool.none:
     case MarkupTool.select:
       return;

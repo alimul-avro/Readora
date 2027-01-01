@@ -80,6 +80,34 @@ class AndroidDocuments {
   Future<void> printPdf(String path, String name) =>
       _channel.invokeMethod<void>('print', {'path': path, 'name': name});
 
+  /// Reads [text] aloud. Ends with false when it was stopped.
+  Future<bool> speak(String text, double rate, String? language) async {
+    try {
+      return await _channel.invokeMethod<bool>('speak', {
+            'text': text,
+            'rate': rate,
+            'language': language,
+          }) ??
+          false;
+    } on PlatformException catch (error) {
+      throw StateError(error.message ?? 'The text could not be read aloud.');
+    }
+  }
+
+  Future<void> stopSpeaking() => _channel.invokeMethod<void>('stopSpeaking');
+
+  /// Whether the phone knows a fingerprint or a face.
+  Future<bool> hasFingerprint() async =>
+      await _channel.invokeMethod<bool>('hasFingerprint') ?? false;
+
+  /// Asks for the fingerprint or the face. False when the user wants to type the PIN.
+  Future<bool> authenticate() async =>
+      await _channel.invokeMethod<bool>('authenticate') ?? false;
+
+  /// Shows no picture of the app in the list of recent apps while [hide].
+  Future<void> hideInRecents(bool hide) =>
+      _channel.invokeMethod<void>('hideInRecents', {'hide': hide});
+
   /// Checks whether the SAF provider allows in-place writes to [uri].
   Future<bool> canWrite(Uri uri) async {
     try {

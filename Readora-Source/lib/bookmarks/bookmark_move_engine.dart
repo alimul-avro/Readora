@@ -27,6 +27,14 @@ class OutlineRenameStep extends OutlineStep {
   final String title;
 }
 
+/// Gives a bookmark a colour such as 0xFF0000, or its usual one.
+class OutlineColorStep extends OutlineStep {
+  const OutlineColorStep(this.path, this.color);
+
+  final List<int> path;
+  final int? color;
+}
+
 /// Removes a bookmark with everything below it.
 class OutlineDeleteStep extends OutlineStep {
   const OutlineDeleteStep(this.path);
@@ -95,12 +103,16 @@ class BookmarkMoveNode<T> {
     required this.id,
     required this.title,
     required this.payload,
+    this.color,
     List<BookmarkMoveNode<T>> children = const [],
   }) : children = List<BookmarkMoveNode<T>>.unmodifiable(children);
 
   final String id;
   final String title;
   final T payload;
+
+  /// Such as 0xFF0000. Null for the usual colour.
+  final int? color;
   final List<BookmarkMoveNode<T>> children;
 
   /// Total number of descendants below this node (all depths).
@@ -121,7 +133,16 @@ class BookmarkMoveNode<T> {
     id: id ?? this.id,
     title: title ?? this.title,
     payload: payload ?? this.payload,
+    color: color,
     children: children ?? this.children,
+  );
+
+  BookmarkMoveNode<T> withColor(int? color) => BookmarkMoveNode<T>(
+    id: id,
+    title: title,
+    payload: payload,
+    color: color,
+    children: children,
   );
 }
 

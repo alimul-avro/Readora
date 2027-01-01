@@ -19,6 +19,9 @@ abstract class PdfChange {
 
   /// Applies the change, and changes [outline] to what the saved file must contain.
   void apply(PdfDocument document, PdfEditor editor, OutlineSnapshot outline);
+
+  /// How many pages there are afterwards, when there are [count] now.
+  int pagesAfter(int count) => count;
 }
 
 /// What to add to the end of a PDF, and what the result must look like.
@@ -66,11 +69,12 @@ PdfTail buildPdfTail(
   String password = '',
 }) {
   final document = openChangeable(bytes, password);
-  final pageCount = document.pageCount;
+  var pageCount = document.pageCount;
   final outline = outlineSnapshot(document);
   final editor = PdfEditor(document);
   for (final change in changes) {
     change.apply(document, editor, outline);
+    pageCount = change.pagesAfter(pageCount);
   }
   return PdfTail(
     Uint8List.fromList(editor.saveTail()),

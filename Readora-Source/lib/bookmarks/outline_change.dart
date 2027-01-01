@@ -63,6 +63,14 @@ class OutlineChange extends PdfChange {
           final title = _title(step.title);
           editor.setOutlineTitle(_nodeAt(refs, path).ref, title);
           _item(outline, path)[0] = title;
+        case OutlineColorStep(:final path, :final color):
+          editor.setOutlineStyle(_nodeAt(refs, path).ref, color: color ?? -1);
+          _item(outline, path)[7] = color == null
+              ? null
+              : [
+                  for (final shift in const [16, 8, 0])
+                    (color >> shift & 0xFF) / 255,
+                ];
         case OutlineDeleteStep(:final path):
           final node = _nodeAt(refs, path);
           editor.removeOutlineItem(node.ref);
@@ -186,6 +194,21 @@ _RefNode _nodeAt(List<_RefNode> root, List<int> path) {
   return siblings[path.last];
 }
 
+/// The colour of a bookmark such as 0xFF0000, or null for the usual one.
+int? outlineColor(List<Object?> item) => switch (item[7]) {
+  [final double red, final double green, final double blue] =>
+    (red * 255).round().clamp(0, 255) << 16 |
+        (green * 255).round().clamp(0, 255) << 8 |
+        (blue * 255).round().clamp(0, 255),
+  _ => null,
+};
+
+/// The colour of each bookmark and of those below it: `[[colour, children], …]`.
+List<Object?> outlineColors(OutlineSnapshot outline) => [
+  for (final item in outline)
+    [outlineColor(item), outlineColors(item[8]! as OutlineSnapshot)],
+];
+
 OutlineSnapshot outlineSnapshot(PdfDocument document) =>
     _snapshot(PdfOutline.of(document).items);
 
@@ -231,6 +254,8 @@ bool sameOutlineSnapshot(Object? a, Object? b) {
     }
     return true;
   }
+  // A colour is not stored with all its digits.
+  if (a is double && b is double) return (a - b).abs() < 1e-3;
   return a == b;
 }
 

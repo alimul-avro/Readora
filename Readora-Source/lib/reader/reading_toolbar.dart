@@ -21,8 +21,16 @@ class ReaderMenuAction {
     this.shortcut,
   });
 
+  /// A heading above the actions that follow.
+  const ReaderMenuAction.heading(this.label)
+    : onSelected = null,
+      checked = null,
+      shortcut = null;
+
   final String label;
-  final VoidCallback onSelected;
+
+  /// Null for a heading.
+  final VoidCallback? onSelected;
 
   final ReaderShortcutAction? shortcut;
 
@@ -562,7 +570,7 @@ class UnifiedReadingToolbar extends StatelessWidget {
         case 'about':
           onShowAbout();
         default:
-          tools[int.parse(value)].onSelected();
+          tools[int.parse(value)].onSelected?.call();
       }
     },
     itemBuilder: (context) => [
@@ -598,7 +606,20 @@ class UnifiedReadingToolbar extends StatelessWidget {
           child: Text('Restore original orientation'),
         ),
       for (final (index, tool) in tools.indexed)
-        if (tool.checked case final checked?)
+        if (tool.onSelected == null)
+          PopupMenuItem(
+            enabled: false,
+            height: 30,
+            child: Text(
+              tool.label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: Theme.of(context).colorScheme.primary,
+              ),
+            ),
+          )
+        else if (tool.checked case final checked?)
           CheckedPopupMenuItem(
             value: '$index',
             checked: checked,
@@ -753,6 +774,18 @@ class MarkupToolBar extends StatelessWidget {
                 iconSize: 18,
                 selected: controller.tool == MarkupTool.line,
                 onPressed: () => controller.setTool(MarkupTool.line),
+              ),
+              GlassIconButton(
+                icon: Icons.draw_outlined,
+                tooltip: ReaderShortcuts.tooltip(
+                  'Draw with the pen',
+                  ReaderShortcutAction.pen,
+                  showShortcut: !Platform.isAndroid,
+                ),
+                size: size,
+                iconSize: 18,
+                selected: controller.tool == MarkupTool.pen,
+                onPressed: () => controller.setTool(MarkupTool.pen),
               ),
               const GlassSeparator(),
               for (final preset in MarkupPalette.defaults)

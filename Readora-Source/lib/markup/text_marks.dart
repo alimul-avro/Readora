@@ -2,6 +2,7 @@ import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
+import 'package:pdf_cos/pdf_cos.dart' show CosArray, CosInteger, CosReal;
 import 'package:pdf_document/pdf_document.dart' as doc;
 import 'package:pdfrx/pdfrx.dart';
 
@@ -20,8 +21,20 @@ enum MarkKind {
 
   /// Its name in a PDF.
   final String subtype;
+
+  /// Its usual colour.
   final int color;
 }
+
+/// Colours for highlights that leave black text readable.
+const highlightColors = {
+  0xFFD100: 'Yellow',
+  0x8BE36B: 'Green',
+  0x7FD4FF: 'Blue',
+  0xFFA3C7: 'Pink',
+  0xFFB35C: 'Orange',
+  0xCDB0FF: 'Purple',
+};
 
 /// Left, bottom, right and top in the coordinates of the page.
 typedef MarkRect = (double, double, double, double);
@@ -33,11 +46,12 @@ class TextMark {
     required this.kind,
     required this.rects,
     required this.text,
+    int? color,
     this.name,
     this.object,
     this.stored = false,
     this.shown = false,
-  });
+  }) : color = color ?? kind.color;
 
   /// One-based.
   final int page;
@@ -46,6 +60,7 @@ class TextMark {
 
   /// What a note says, or the text that is marked.
   final String text;
+  final int color;
 
   /// Its name in the PDF. Marks of other programs may have none.
   final String? name;
@@ -99,6 +114,7 @@ typedef NewMark = ({
   MarkKind kind,
   List<MarkRect> rects,
   String text,
+  int color,
   String? name,
 });
 
@@ -114,6 +130,7 @@ class MarksChange extends PdfChange {
              kind: mark.kind,
              rects: mark.rects,
              text: mark.text,
+             color: mark.color,
              name: mark.name,
            ),
        ],
@@ -164,26 +181,16 @@ class MarksChange extends PdfChange {
       ];
       switch (mark.kind) {
         case MarkKind.highlight:
-          editor.addHighlight(
-            page,
-            rects,
-            color: mark.kind.color,
-            name: mark.name,
-          );
+          editor.addHighlight(page, rects, color: mark.color, name: mark.name);
         case MarkKind.underline:
-          editor.addUnderline(
-            page,
-            rects,
-            color: mark.kind.color,
-            name: mark.name,
-          );
+          editor.addUnderline(page, rects, color: mark.color, name: mark.name);
         case MarkKind.note:
           editor.addNote(
             page,
             rects.first.left,
             rects.first.top,
             mark.text,
-            color: mark.kind.color,
+            color: mark.color,
             name: mark.name,
           );
       }
@@ -192,7 +199,14 @@ class MarksChange extends PdfChange {
 }
 
 /// The highlights, underlines and notes in the PDF at [path], also those of other programs.
-Future<List<TextMark>> readMarks(String path, {String password = ''}) =>
+Future<List<TextMark>> readMarks(String path, {String password = ''}) async =>
+    (await readContent(path, password: password)).marks;
+
+/// What the viewer doesn't tell: the marks, the colours of the bookmarks as [outlineColors], and
+/// whether there is a form.
+typedef PdfContent = ({List<TextMark> marks, List<Object?> colors, bool form});
+
+Future<PdfContent> readContent(String path, {String password = ''}) =>
     Isolate.run(
       () => withFileBytes(path, (bytes) {
         final document = doc.PdfDocument.open(bytes, password: password);
@@ -208,21 +222,25 @@ Future<List<TextMark>> readMarks(String path, {String password = ''}) =>
                 .referenceTo(annotation.dict)
                 ?.objectNumber;
             if (kind == null || object == null) continue;
-            final rect = annotation.rect;
             final box = page.cropBox;
+            final lines = kind == MarkKind.note
+                ? const <doc.PdfRect>[]
+                : _quads(document, annotation.dict['QuadPoints']);
             marks.add(
               TextMark(
                 page: i + 1,
                 kind: kind,
                 rects: [
-                  (
-                    rect.left - box.left,
-                    rect.bottom - box.bottom,
-                    rect.right - box.left,
-                    rect.top - box.bottom,
-                  ),
+                  for (final rect in lines.isEmpty ? [annotation.rect] : lines)
+                    (
+                      rect.left - box.left,
+                      rect.bottom - box.bottom,
+                      rect.right - box.left,
+                      rect.top - box.bottom,
+                    ),
                 ],
                 text: annotation.contents?.trim() ?? '',
+                color: annotation.color,
                 name: annotation.name,
                 object: object,
                 stored: true,
@@ -231,24 +249,57 @@ Future<List<TextMark>> readMarks(String path, {String password = ''}) =>
             );
           }
         }
-        return marks;
+        final form = doc.PdfAcroForm.of(document);
+        return (
+          marks: marks,
+          colors: outlineColors(outlineSnapshot(document)),
+          form: form != null && form.fields.isNotEmpty,
+        );
       }),
     );
 
+/// One rectangle for each line of a mark. Its corners come in any order.
+List<doc.PdfRect> _quads(doc.PdfDocument document, dynamic raw) {
+  final array = document.cos.resolve(raw);
+  if (array is! CosArray) return const [];
+  final numbers = [
+    for (final item in array.items)
+      switch (document.cos.resolve(item)) {
+        CosInteger(:final value) => value.toDouble(),
+        CosReal(:final value) => value,
+        _ => double.nan,
+      },
+  ];
+  if (numbers.any((number) => !number.isFinite)) return const [];
+  return [
+    for (var i = 0; i + 7 < numbers.length; i += 8)
+      doc.PdfRect(
+        [for (var k = 0; k < 8; k += 2) numbers[i + k]].reduce(math.min),
+        [for (var k = 1; k < 8; k += 2) numbers[i + k]].reduce(math.min),
+        [for (var k = 0; k < 8; k += 2) numbers[i + k]].reduce(math.max),
+        [for (var k = 1; k < 8; k += 2) numbers[i + k]].reduce(math.max),
+      ),
+  ];
+}
+
 /// One mark for each page of a selection, with one rectangle for each line.
-List<TextMark> marksOfSelection(List<PdfPageTextRange> ranges, MarkKind kind) =>
-    [
-      for (final range in ranges)
-        if (linesOf(range.pageText.charRects.sublist(range.start, range.end))
-            case final rects when rects.isNotEmpty)
-          TextMark(
-            page: range.pageNumber,
-            kind: kind,
-            rects: rects,
-            text: range.text.replaceAll(RegExp(r'\s+'), ' ').trim(),
-            name: TextMark.newName(),
-          ),
-    ];
+List<TextMark> marksOfSelection(
+  List<PdfPageTextRange> ranges,
+  MarkKind kind, {
+  int? color,
+}) => [
+  for (final range in ranges)
+    if (linesOf(range.pageText.charRects.sublist(range.start, range.end))
+        case final rects when rects.isNotEmpty)
+      TextMark(
+        page: range.pageNumber,
+        kind: kind,
+        rects: rects,
+        text: range.text.replaceAll(RegExp(r'\s+'), ' ').trim(),
+        color: color,
+        name: TextMark.newName(),
+      ),
+];
 
 /// Joins the boxes of characters to one box for each line.
 List<MarkRect> linesOf(List<PdfRect> characters) {
@@ -285,7 +336,7 @@ void paintMarks(
 ) {
   for (final mark in marks) {
     if (mark.shown || mark.page != page.pageNumber) continue;
-    final color = Color(0xFF000000 | mark.kind.color);
+    final color = Color(0xFF000000 | mark.color);
     for (final (left, bottom, right, top) in mark.rects) {
       final rect = PdfRect(
         left,

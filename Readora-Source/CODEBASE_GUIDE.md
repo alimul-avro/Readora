@@ -155,3 +155,17 @@ flutter test integration_test -d windows
 - **Highlights and notes**: `lib/markup/text_marks.dart`, as PDF annotations. **Undo after a save**: `lib/bookmarks/outline_diff.dart` finds the steps from the saved bookmarks to the wanted ones.
 - **Android read-only document providers**: Some Android cloud/download providers grant read-only `content://` URIs; when detected, Readora preserves all pending edits and prompts **Save As / Save a Copy**.
 - **Large PDF metadata inspection**: `inspectPdfInfoInIsolate` skips full `/Info` parsing above 24 MB to avoid RAM allocations, displaying filesystem size, page count, and PDF header version instead.
+
+## Reader tools (1.3.0)
+
+| File | Purpose |
+|---|---|
+| `lib/reader/reader_tools.dart` | Part of `main.dart`: starts the tools below and builds the More menu |
+| `lib/bookmarks/pdf_pages.dart` | Turn, delete, reorder, merge, split and shrink |
+| `lib/bookmarks/pdf_form.dart` | Reads and fills in forms |
+| `lib/bookmarks/contents_finder.dart` | Bookmarks from a printed contents page |
+| `lib/reader/page_reading.dart` | Paragraphs, sentences, text search and reading pace |
+| `lib/reader/text_view.dart`, `read_aloud.dart`, `lib/platform/speech.dart` | Text-only view and voice (SAPI on Windows, TextToSpeech on Android) |
+| `lib/library/covers.dart`, `library_search.dart` | Cover pictures and search inside all PDFs |
+| `lib/core/app_lock.dart`, `app_lock_settings.dart` | PIN lock |
+| `android/.../DeviceFeatures.kt` | Voice and fingerprint on Android |

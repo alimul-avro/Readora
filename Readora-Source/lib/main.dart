@@ -16,18 +16,25 @@ import 'bookmarks/android_documents.dart';
 import 'bookmarks/bookmark_destinations.dart';
 import 'bookmarks/bookmark_move_engine.dart';
 import 'bookmarks/bookmark_text.dart';
+import 'bookmarks/contents_finder.dart';
 import 'bookmarks/heading_finder.dart';
 import 'bookmarks/outline_change.dart';
 import 'bookmarks/outline_diff.dart';
 import 'bookmarks/pdf_append.dart';
+import 'bookmarks/pdf_form.dart';
+import 'bookmarks/pdf_pages.dart';
 import 'bookmarks/pdf_password.dart';
 import 'bookmarks/safe_copy.dart';
+import 'core/app_lock.dart';
+import 'core/app_lock_settings.dart';
 import 'core/app_version.dart';
 import 'core/services/app_updater.dart';
 import 'core/services/update_widgets.dart';
 import 'explorer/explorer_service.dart';
 import 'explorer/mini_explorer.dart';
+import 'library/covers.dart';
 import 'library/library_panel.dart';
+import 'library/library_search.dart';
 import 'markup/markup_controller.dart';
 import 'markup/markup_exporter.dart';
 import 'markup/markup_models.dart';
@@ -46,6 +53,12 @@ import 'reader/crop_margins.dart';
 import 'reader/document_info_dialog.dart';
 import 'reader/immersive.dart';
 import 'reader/document_view.dart';
+import 'reader/form_dialog.dart';
+import 'reader/merge_dialog.dart';
+import 'reader/organize_pages.dart';
+import 'reader/page_reading.dart';
+import 'reader/read_aloud.dart';
+import 'reader/text_view.dart';
 import 'reader/page_thumbnails.dart';
 import 'reader/shortcut_settings.dart';
 import 'reader/reader_chrome_state.dart';
@@ -61,6 +74,8 @@ import 'ui/liquid_glass.dart';
 import 'workspace/document_session.dart';
 import 'workspace/tab_bar.dart';
 import 'workspace/workspace_layout.dart';
+
+part 'reader/reader_tools.dart';
 
 /// Ceiling for PDFium's decoded page-image cache. The pdfrx default is 100 MB,
 /// which is more than half of a normal Android heap once page buffers and the
@@ -85,11 +100,16 @@ class _ReadoraAppState extends State<ReadoraApp> {
   late final ReaderDatabase database = ReaderDatabase(
     driftDatabase(name: 'readora'),
   );
+  late final AppLock lock = AppLock(
+    read: database.setting,
+    write: database.setSetting,
+  );
   ThemeMode themeMode = ThemeMode.system;
 
   @override
   void initState() {
     super.initState();
+    unawaited(lock.load());
     _loadTheme();
     if (_isFirstWindow) unawaited(_keepOldUpdateChoice());
   }
@@ -141,6 +161,7 @@ class _ReadoraAppState extends State<ReadoraApp> {
 
   @override
   void dispose() {
+    lock.dispose();
     unawaited(database.close());
     super.dispose();
   }
@@ -158,11 +179,12 @@ class _ReadoraAppState extends State<ReadoraApp> {
         themeMode: themeMode,
         onThemeChanged: changeTheme,
         initialLaunch: widget.initialLaunch,
+        lock: lock,
       ),
       builder: (context, child) => UpdateGate(
         active: _isFirstWindow,
         beforeRestart: database.close,
-        child: child ?? const SizedBox.shrink(),
+        child: AppLockGate(lock: lock, child: child ?? const SizedBox.shrink()),
       ),
     );
   }
@@ -175,8 +197,10 @@ class ReaderScreen extends StatefulWidget {
     required this.themeMode,
     required this.onThemeChanged,
     this.initialLaunch,
+    this.lock,
   });
 
+  final AppLock? lock;
   final ReaderDatabase database;
   final ThemeMode themeMode;
   final Future<void> Function(ThemeMode mode) onThemeChanged;
@@ -229,6 +253,20 @@ class _ReaderScreenState extends State<ReaderScreen>
   bool _autoScrolling = false;
   double _autoScrollSpeed = AutoScrollBar.defaultSpeed;
   bool _keepScreenOn = false;
+
+  /// The voice, while it reads.
+  ReadAloud? _readAloud;
+  double _readingRate = 1;
+  double _textSize = TextView.defaultSize;
+  int _highlightColor = MarkKind.highlight.color;
+
+  /// The fields of the form in this PDF.
+  List<FormEntry> _form = const [];
+  bool _viewLocked = false;
+  bool _showTimeLeft = true;
+  final ReadingPace _pace = ReadingPace();
+  final Stopwatch _pageWatch = Stopwatch();
+  final Covers _covers = Covers();
   bool _screenKeptOn = false;
 
   /// The viewer as built last, and what it was built for. While that stays the same, a rebuild of
@@ -321,7 +359,12 @@ class _ReaderScreenState extends State<ReaderScreen>
   /// Whether the user has to save. While Readora does that itself, it isn't worth a button.
   bool get _needsSaving => hasPendingBookmarkEdits && !_savesByItself;
 
+  /// For the tools in another file, which can't call [setState].
+  void _update(VoidCallback change) => setState(change);
+
   void _clearPendingOutlineReorg() {
+    _stopReading();
+    _form = const [];
     _bookmarkTree = const [];
     _savedTree = null;
     _marks = [];
@@ -379,6 +422,19 @@ class _ReaderScreenState extends State<ReaderScreen>
       final autoSaveRaw = await database.setting('auto_save');
       final screenRaw = await database.setting('keep_screen_on');
       final volumeRaw = await database.setting('volume_keys');
+      final textSize = double.tryParse(
+        await database.setting('text_view_size') ?? '',
+      );
+      final readingRate = double.tryParse(
+        await database.setting('read_aloud_rate') ?? '',
+      );
+      final highlightColor = int.tryParse(
+        await database.setting('highlight_color') ?? '',
+      );
+      final pace = double.tryParse(
+        await database.setting('reading_pace') ?? '',
+      );
+      final timeLeftRaw = await database.setting('time_left');
       ReaderShortcuts.restore(await database.setting('shortcuts'));
       final speed = double.tryParse(
         await database.setting('auto_scroll_speed') ?? '',
@@ -405,6 +461,20 @@ class _ReaderScreenState extends State<ReaderScreen>
         _explorerSortOrder = ExplorerSortOrder.decode(explorerSortRaw);
         _autoSave = autoSaveRaw != 'false';
         _keepScreenOn = screenRaw == 'true';
+        _showTimeLeft = timeLeftRaw != 'false';
+        _pace.seconds ??= pace;
+        if (highlightColors.containsKey(highlightColor)) {
+          _highlightColor = highlightColor!;
+        }
+        if (textSize != null) {
+          _textSize = textSize.clamp(TextView.minSize, TextView.maxSize);
+        }
+        if (readingRate != null) {
+          _readingRate = readingRate.clamp(
+            ReadAloud.minRate,
+            ReadAloud.maxRate,
+          );
+        }
         if (speed != null) {
           _autoScrollSpeed = speed.clamp(
             AutoScrollBar.minSpeed,
@@ -1021,6 +1091,9 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    // Time away from the page isn't reading.
+    if (state == AppLifecycleState.hidden) _pageWatch.stop();
+    if (state == AppLifecycleState.resumed) _pageWatch.start();
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -1038,6 +1111,8 @@ class _ReaderScreenState extends State<ReaderScreen>
     windowManager.removeListener(this);
     unawaited(_activationSub?.cancel());
     unawaited(_activationService.dispose());
+    _stopReading();
+    _covers.dispose();
     _notifications.dispose();
     for (final session in _sessions) {
       session.dispose(releaseAndroidCache: false);
@@ -1309,6 +1384,8 @@ class _ReaderScreenState extends State<ReaderScreen>
       }
       _autoSaveTimer?.cancel();
       _autoSaveFailed = false;
+      _stopReading();
+      _form = const [];
       _showView(target.view);
       _storedView = null;
       _autoScrolling = false;
@@ -1438,6 +1515,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     required String name,
   }) async {
     final openWatch = Stopwatch()..start();
+    _covers.pause();
     await _settleSaves();
     _saveTimer?.cancel();
     if (_activeSession != null) {
@@ -1706,6 +1784,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (confirmed != true) return;
     try {
       await database.removeDocument(id);
+      await _covers.remove(id);
       if (documentId == id) setState(() => documentId = null);
       await refreshLibrary();
       notice('Removed from the library. The PDF was not deleted.');
@@ -1814,6 +1893,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     cleanReading.reset();
     toolbarVisibility.onDocumentClosed();
     bookmarkAutoHide.onPanelClosed();
+    _setViewLock(false);
     setState(() {
       localPath = null;
       bytes = null;
@@ -1844,6 +1924,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> setViewMode(ReaderViewMode mode) async {
+    if (_saysLocked()) return;
     _crop = null;
     if (mode == viewMode) return;
     setState(() => viewMode = mode);
@@ -2235,6 +2316,23 @@ class _ReaderScreenState extends State<ReaderScreen>
                             setDialogState(() {});
                           },
                         ),
+                      if (widget.lock case final lock?)
+                        ListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                          ),
+                          leading: const Icon(Icons.lock_outline, size: 19),
+                          title: Text(
+                            lock.enabled
+                                ? 'Lock with a PIN (on)…'
+                                : 'Lock with a PIN…',
+                          ),
+                          onTap: () {
+                            Navigator.pop(dialogContext);
+                            unawaited(_showLockSettings());
+                          },
+                        ),
                       ListTile(
                         dense: true,
                         contentPadding: const EdgeInsets.symmetric(
@@ -2407,8 +2505,12 @@ class _ReaderScreenState extends State<ReaderScreen>
       _snapshotCurrentIntoSession();
     }
     setState(() {});
-    await controller.goToPage(pageNumber: target);
-    await _applyCrop(target);
+    if (_viewLocked) {
+      await _goToPageLocked(target);
+    } else {
+      await controller.goToPage(pageNumber: target);
+      await _applyCrop(target);
+    }
     final nextPage = controller.pageNumber ?? target;
     if (mounted) {
       setState(() {
@@ -2730,6 +2832,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     String sourceId,
   ) async {
     if (busy || !hasDocument || _bookmarkTree.isEmpty) return;
+    if (action == 'color') return _colorBookmarks(sourceId);
     try {
       final result = switch (action) {
         'up' => BookmarkMoveEngine.moveUp(_bookmarkTree, sourceId),
@@ -2972,6 +3075,7 @@ class _ReaderScreenState extends State<ReaderScreen>
             (node) => BookmarkMoveNode<PdfOutlineNode>(
               id: node.id,
               title: title!,
+              color: node.color,
               payload: PdfOutlineNode(
                 title: title,
                 dest: node.payload.dest,
@@ -3643,7 +3747,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> _applyRotation(int nextQuarterTurns) async {
-    if (!hasDocument) return;
+    if (!hasDocument || _saysLocked()) return;
     final normalized = ((nextQuarterTurns % 4) + 4) % 4;
     if (normalized == rotationQuarterTurns) return;
     final preserved = currentDestination();
@@ -3723,7 +3827,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> _resetZoom() async {
-    if (!controller.isReady) return;
+    if (!controller.isReady || _saysLocked()) return;
     await setViewMode(ReaderViewMode.fitWidth);
     try {
       await controller.goToPage(pageNumber: page, duration: Duration.zero);
@@ -4362,7 +4466,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> _zoom(bool zoomIn) async {
-    if (!controller.isReady) return;
+    if (!controller.isReady || _saysLocked()) return;
     if (zoomIn) {
       await controller.zoomUp();
     } else {
@@ -4520,6 +4624,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         _passwords.remove(id);
       } else {
         _passwords[id] = next;
+        await _covers.remove(id);
       }
       sourceDigest = digest;
       notice(
@@ -4712,7 +4817,8 @@ class _ReaderScreenState extends State<ReaderScreen>
     try {
       while (true) {
         final digest = sourceDigest;
-        final found = await readMarks(path, password: _password);
+        final content = await readContent(path, password: _password);
+        final found = content.marks;
         if (!mounted || loading != revision) return;
         // Saved meanwhile.
         if (digest != sourceDigest) continue;
@@ -4724,7 +4830,11 @@ class _ReaderScreenState extends State<ReaderScreen>
                 mark,
             ...own,
           ];
+          _fillBookmarkColors(content.colors);
         });
+        if (!content.form) return;
+        final form = await readForm(path, password: _password);
+        if (mounted && loading == revision) _form = form;
         return;
       }
     } catch (_) {
@@ -4815,6 +4925,9 @@ class _ReaderScreenState extends State<ReaderScreen>
         'Remove ${mark.kind.label.toLowerCase()}',
         () => _removeMarks([mark]),
       );
+      if (mark.kind != MarkKind.note) {
+        add('Change color', () => unawaited(_changeMarkColor(mark)));
+      }
     }
     add('Add note', () => unawaited(_addNote(position)));
   }
@@ -4828,7 +4941,13 @@ class _ReaderScreenState extends State<ReaderScreen>
     }
     final ranges = await selection.getSelectedTextRanges();
     await selection.clearTextSelection();
-    await _addMarks(marksOfSelection(ranges, kind));
+    await _addMarks(
+      marksOfSelection(
+        ranges,
+        kind,
+        color: kind == MarkKind.highlight ? _highlightColor : null,
+      ),
+    );
   }
 
   Future<void> _exportMarks() async {
@@ -4842,7 +4961,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         dialogTitle: 'Save the highlights and notes as text',
         fileName: '$base notes.txt',
         mimeType: 'text/plain',
-        bytes: utf8.encode(marksToText(base, _marks)),
+        bytes: utf8.encode(marksToText(base, await _marksWithText())),
       );
       if (saved == null) return;
       notice(
@@ -4934,6 +5053,12 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> _showMarks() async {
+    if (!controller.isReady) return;
+    final texts = {
+      for (final mark in await _marksWithText())
+        (mark.name, mark.object): mark.text,
+    };
+    if (!mounted) return;
     final chosen = await showDialog<TextMark>(
       context: context,
       builder: (context) => StatefulBuilder(
@@ -4957,13 +5082,22 @@ class _ReaderScreenState extends State<ReaderScreen>
                           final mark = marks[index];
                           return ListTile(
                             dense: true,
-                            leading: Icon(switch (mark.kind) {
-                              MarkKind.highlight => Icons.border_color_outlined,
-                              MarkKind.underline => Icons.format_underlined,
-                              MarkKind.note => Icons.sticky_note_2_outlined,
-                            }, size: 19),
+                            leading: Icon(
+                              switch (mark.kind) {
+                                MarkKind.highlight =>
+                                  Icons.border_color_outlined,
+                                MarkKind.underline => Icons.format_underlined,
+                                MarkKind.note => Icons.sticky_note_2_outlined,
+                              },
+                              size: 19,
+                              color: Color(0xFF000000 | mark.color),
+                            ),
                             title: Text(
-                              mark.text.isEmpty ? mark.kind.label : mark.text,
+                              switch (texts[(mark.name, mark.object)] ??
+                                  mark.text) {
+                                '' => mark.kind.label,
+                                final text => text,
+                              },
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -5189,7 +5323,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> _toggleCrop() async {
-    if (!controller.isReady) return;
+    if (!controller.isReady || _saysLocked()) return;
     final current = controller.pageNumber ?? page;
     if (_crop != null) {
       setState(() => _crop = null);
@@ -5333,61 +5467,6 @@ class _ReaderScreenState extends State<ReaderScreen>
     );
   }
 
-  List<ReaderMenuAction> _tools() => [
-    ReaderMenuAction(
-      'Two pages side by side',
-      () => unawaited(_toggleTwoPages()),
-      checked: _twoPages,
-      shortcut: ReaderShortcutAction.toggleTwoPages,
-    ),
-    ReaderMenuAction(
-      'Crop white margins',
-      () => unawaited(_toggleCrop()),
-      checked: _crop != null,
-      shortcut: ReaderShortcutAction.cropMargins,
-    ),
-    ReaderMenuAction(
-      'Auto-scroll',
-      () => unawaited(_toggleAutoScroll()),
-      checked: _autoScrolling,
-      shortcut: ReaderShortcutAction.toggleAutoScroll,
-    ),
-    ReaderMenuAction(
-      'Page thumbnails…',
-      () => unawaited(_showThumbnails()),
-      shortcut: ReaderShortcutAction.showThumbnails,
-    ),
-    ReaderMenuAction(
-      'Highlights and notes…',
-      () => unawaited(_showMarks()),
-      shortcut: ReaderShortcutAction.showMarks,
-    ),
-    ReaderMenuAction(
-      'Add note here…',
-      () => unawaited(_addNote()),
-      shortcut: ReaderShortcutAction.addNote,
-    ),
-    ReaderMenuAction(
-      'Export highlights and notes…',
-      () => unawaited(_exportMarks()),
-    ),
-    ReaderMenuAction(
-      'Make bookmarks from headings…',
-      () => unawaited(_bookmarkHeadings()),
-    ),
-    ReaderMenuAction('Import bookmarks…', () => unawaited(_importBookmarks())),
-    ReaderMenuAction('Export bookmarks…', () => unawaited(_exportBookmarks())),
-    ReaderMenuAction(
-      _password.isEmpty ? 'Protect with a password…' : 'Change the password…',
-      () => unawaited(_changePassword()),
-    ),
-    ReaderMenuAction(
-      'Print…',
-      () => unawaited(_print()),
-      shortcut: ReaderShortcutAction.print,
-    ),
-  ];
-
   Widget _buildViewer(BuildContext context) {
     if (_restoringTabs || _viewerClosed) {
       _viewer = null;
@@ -5405,6 +5484,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       _readingFilters,
       _crop != null,
       _twoPages,
+      _viewLocked,
     );
     if (_viewer == null || _viewerFor != builtFor) {
       _viewerFor = builtFor;
@@ -5443,11 +5523,13 @@ class _ReaderScreenState extends State<ReaderScreen>
               : SequentialPagesLayout(fitMode: viewMode.fitMode),
           onKey: _onViewerKey,
           paging: singlePage ? const PdfPaging() : null,
-          panAxis: _crop != null ? PanAxis.vertical : PanAxis.free,
+          panAxis: _crop != null || _viewLocked
+              ? PanAxis.vertical
+              : PanAxis.free,
           errorBannerBuilder: _viewerError,
           customizeContextMenuItems: _addMarkActions,
           panEnabled: !markupController.isDrawingToolActive,
-          scaleEnabled: !markupController.isDrawingToolActive,
+          scaleEnabled: !markupController.isDrawingToolActive && !_viewLocked,
           limitRenderingCache: true,
           maxImageBytesCachedOnMemory: _pageImageCacheBytes,
           linkHandlerParams: PdfLinkHandlerParams(
@@ -5482,6 +5564,11 @@ class _ReaderScreenState extends State<ReaderScreen>
               final mark = _markAtPosition(details.documentPosition);
               if (mark?.kind == MarkKind.note) {
                 unawaited(_editNote(mark!));
+                return true;
+              }
+              final field = _fieldAt(details.documentPosition);
+              if (field != null) {
+                unawaited(_fillForm(field.name));
                 return true;
               }
             }
@@ -5541,6 +5628,12 @@ class _ReaderScreenState extends State<ReaderScreen>
                 }
               });
               unawaited(_loadMarks());
+              if (documentId case final id? when _password.isEmpty) {
+                unawaited(_covers.make(id, document).catchError((Object _) {}));
+              }
+              _pageWatch
+                ..reset()
+                ..start();
               _scheduleAutoSave();
               final restore = _pendingRestore;
               _pendingRestore = null;
@@ -5554,6 +5647,7 @@ class _ReaderScreenState extends State<ReaderScreen>
           },
           onPageChanged: (value) {
             if (mounted && value != null) {
+              _pageTurned(page, value);
               setState(() {
                 page = value;
                 _activeSession?.page = value;
@@ -6303,6 +6397,39 @@ class _ReaderScreenState extends State<ReaderScreen>
                 ),
               ),
 
+            if (_readAloud case final reading?)
+              Positioned(
+                left: 8,
+                right: 8,
+                bottom: safePadding.bottom + (_autoScrolling ? 136 : 84),
+                child: Center(
+                  child: ReadAloudBar(
+                    reading: reading,
+                    onRate: _setReadingRate,
+                    onClose: () => setState(_stopReading),
+                  ),
+                ),
+              ),
+
+            if (!inCleanReading && toolbarVisibility.visible)
+              if (_timeLeftText case final text?)
+                Positioned(
+                  left: 12,
+                  // Above the tabs.
+                  bottom: safePadding.bottom + 60,
+                  child: IgnorePointer(
+                    child: GlassSurface(
+                      tier: GlassTier.clear,
+                      borderRadius: 12,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      child: Text(text, style: const TextStyle(fontSize: 11.5)),
+                    ),
+                  ),
+                ),
+
             // Outside-click dismissal barrier when floating bookmark panel is open.
             if (bookmarkOpen)
               Positioned.fill(
@@ -6545,6 +6672,11 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   Future<void> _handleSystemBack(bool didPop, Object? result) async {
     if (didPop) return;
+    if (widget.lock?.locked ?? false) {
+      // The reader is behind the lock, so back leaves the app.
+      await SystemNavigator.pop();
+      return;
+    }
     if (cleanReading.active) {
       await _exitCleanReading();
       return;
@@ -6779,6 +6911,44 @@ class _ReaderScreenState extends State<ReaderScreen>
         unawaited(_addNote());
       case ReaderShortcutAction.showMarks:
         unawaited(_showMarks());
+      case ReaderShortcutAction.searchLibrary:
+        unawaited(_searchLibrary());
+      case ReaderShortcutAction.lockApp:
+        _lockApp();
+      case ReaderShortcutAction.password:
+        unawaited(_changePassword());
+      case ReaderShortcutAction.mergePdfs:
+        unawaited(_mergePdfs());
+      case ReaderShortcutAction.splitPdf:
+        unawaited(_splitPdf());
+      case ReaderShortcutAction.shrinkPdf:
+        unawaited(_shrinkPdf());
+      case ReaderShortcutAction.organizePages:
+        unawaited(_organizePages());
+      case ReaderShortcutAction.readAloud:
+        _toggleReadAloud();
+      case ReaderShortcutAction.textView:
+        unawaited(_showTextView());
+      case ReaderShortcutAction.lockView:
+        _toggleViewLock();
+      case ReaderShortcutAction.timeLeft:
+        _toggleTimeLeft();
+      case ReaderShortcutAction.bookmarkHeadings:
+        unawaited(_bookmarkHeadings());
+      case ReaderShortcutAction.bookmarkContents:
+        unawaited(_bookmarkContents());
+      case ReaderShortcutAction.importBookmarks:
+        unawaited(_importBookmarks());
+      case ReaderShortcutAction.exportBookmarks:
+        unawaited(_exportBookmarks());
+      case ReaderShortcutAction.highlightColor:
+        unawaited(_chooseHighlightColor());
+      case ReaderShortcutAction.exportMarks:
+        unawaited(_exportMarks());
+      case ReaderShortcutAction.fillForm:
+        unawaited(_fillForm());
+      case ReaderShortcutAction.pen:
+        _takePen();
       case ReaderShortcutAction.toggleToolbar:
         if (!hasDocument) return KeyEventResult.ignored;
         if (layout.toolbarCollapsedToBubble) {
@@ -6846,6 +7016,8 @@ class _ReaderScreenState extends State<ReaderScreen>
                 onRemove: removeFromLibrary,
                 onRelink: relinkFromLibrary,
                 onOpenPicker: open,
+                onSearchInside: () => unawaited(_searchLibrary()),
+                covers: _covers,
               ),
         if (_explorerVisible) ...[
           Positioned.fill(

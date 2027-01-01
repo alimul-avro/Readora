@@ -30,6 +30,16 @@ enum ReaderShortcutAction {
     ShortcutGroup.files,
     allowInLibrary: true,
   ),
+  searchLibrary(
+    'Search inside all PDFs',
+    ShortcutGroup.files,
+    allowInLibrary: true,
+  ),
+  lockApp('Lock Readora', ShortcutGroup.files, allowInLibrary: true),
+  password('Password of the PDF', ShortcutGroup.files),
+  mergePdfs('Merge PDFs', ShortcutGroup.files, allowInLibrary: true),
+  splitPdf('Split the PDF', ShortcutGroup.files),
+  shrinkPdf('Make the PDF smaller', ShortcutGroup.files),
   nextPage('Next page', ShortcutGroup.pages, allowRepeat: true),
   previousPage('Previous page', ShortcutGroup.pages, allowRepeat: true),
   nextScreen('Down by one screen', ShortcutGroup.pages, allowRepeat: true),
@@ -40,6 +50,8 @@ enum ReaderShortcutAction {
   historyBack('Back to where you were', ShortcutGroup.pages),
   historyForward('Forward again', ShortcutGroup.pages),
   showThumbnails('Page thumbnails', ShortcutGroup.pages),
+  organizePages('Organize pages', ShortcutGroup.pages),
+  readAloud('Read aloud', ShortcutGroup.pages),
   openSearch('Search', ShortcutGroup.pages),
   nextMatch('Next search result', ShortcutGroup.pages, allowRepeat: true),
   previousMatch(
@@ -57,6 +69,9 @@ enum ReaderShortcutAction {
   toggleAutoScroll('Auto-scroll', ShortcutGroup.view),
   rotateClockwise('Rotate clockwise', ShortcutGroup.view),
   rotateCounterclockwise('Rotate counterclockwise', ShortcutGroup.view),
+  textView('Text only', ShortcutGroup.view),
+  lockView('Lock zoom and rotation', ShortcutGroup.view),
+  timeLeft('Time left in the chapter', ShortcutGroup.view),
   openFilters('Brightness and filters', ShortcutGroup.view),
   toggleFullScreen('Full screen', ShortcutGroup.view),
   toggleToolbar('Show or hide the toolbar', ShortcutGroup.view),
@@ -68,6 +83,17 @@ enum ReaderShortcutAction {
   toggleBookmarkPanel('Bookmarks', ShortcutGroup.bookmarks),
   cutBookmark('Cut bookmarks', ShortcutGroup.bookmarks),
   pasteBookmark('Paste bookmarks', ShortcutGroup.bookmarks),
+  bookmarkHeadings('Make bookmarks from headings', ShortcutGroup.bookmarks),
+  bookmarkContents(
+    'Make bookmarks from the contents page',
+    ShortcutGroup.bookmarks,
+  ),
+  importBookmarks('Import bookmarks', ShortcutGroup.bookmarks),
+  exportBookmarks('Export bookmarks', ShortcutGroup.bookmarks),
+  highlightColor('Highlight color', ShortcutGroup.bookmarks),
+  exportMarks('Export highlights and notes', ShortcutGroup.bookmarks),
+  fillForm('Fill in the form', ShortcutGroup.bookmarks),
+  pen('Pen', ShortcutGroup.bookmarks),
   highlight('Highlight the selected text', ShortcutGroup.bookmarks),
   underline('Underline the selected text', ShortcutGroup.bookmarks),
   addNote('Add a note here', ShortcutGroup.bookmarks),
@@ -230,6 +256,43 @@ abstract final class ReaderShortcuts {
       KeyCombo(LogicalKeyboardKey.comma, control: true),
     ],
     ReaderShortcutAction.openShortcuts: [KeyCombo(LogicalKeyboardKey.f1)],
+    ReaderShortcutAction.searchLibrary: [
+      KeyCombo(LogicalKeyboardKey.keyF, control: true, shift: true),
+    ],
+    ReaderShortcutAction.lockApp: [
+      KeyCombo(LogicalKeyboardKey.keyL, control: true),
+    ],
+    // These have no key until the user gives them one.
+    for (final action in const [
+      ReaderShortcutAction.password,
+      ReaderShortcutAction.mergePdfs,
+      ReaderShortcutAction.splitPdf,
+      ReaderShortcutAction.shrinkPdf,
+      ReaderShortcutAction.timeLeft,
+      ReaderShortcutAction.bookmarkHeadings,
+      ReaderShortcutAction.bookmarkContents,
+      ReaderShortcutAction.importBookmarks,
+      ReaderShortcutAction.exportBookmarks,
+      ReaderShortcutAction.highlightColor,
+      ReaderShortcutAction.exportMarks,
+      ReaderShortcutAction.fillForm,
+    ])
+      action: [],
+    ReaderShortcutAction.organizePages: [
+      KeyCombo(LogicalKeyboardKey.keyO, control: true, shift: true),
+    ],
+    ReaderShortcutAction.readAloud: [
+      KeyCombo(LogicalKeyboardKey.keyR, control: true, shift: true),
+    ],
+    ReaderShortcutAction.textView: [
+      KeyCombo(LogicalKeyboardKey.keyT, control: true, shift: true),
+    ],
+    ReaderShortcutAction.lockView: [
+      KeyCombo(LogicalKeyboardKey.keyL, control: true, shift: true),
+    ],
+    ReaderShortcutAction.pen: [
+      KeyCombo(LogicalKeyboardKey.keyP, control: true, shift: true),
+    ],
     ReaderShortcutAction.nextPage: [
       KeyCombo(LogicalKeyboardKey.arrowRight),
       KeyCombo(LogicalKeyboardKey.pageDown),

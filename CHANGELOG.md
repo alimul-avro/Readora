@@ -9,6 +9,14 @@
 - **Bookmarks from headings**, and importing and exporting bookmarks as a text file.
 - **Page thumbnails**, **printing**, **auto-scroll** and **cropping of white margins**.
 - **Keep the screen on** while reading, on Android.
+- **Shortcuts that you can change.** Every important function has a keyboard shortcut or can get one, in Settings → Keyboard shortcuts.
+- **Reading:** two pages side by side, a text-only view that fits small screens, reading aloud with the voice of the device, the time left in the chapter, a lock for zoom and rotation, and page turning with the volume keys on Android. Zoom, filters and layout are remembered for each PDF.
+- **Bookmarks:** one tap to add, colors, and making them from a printed contents page.
+- **Highlights and drawing:** more highlight colors, a freehand pen, and export of highlights and notes as text.
+- **Pages:** turn, delete and reorder pages in the same PDF, and merge, split or shrink into new PDFs.
+- **Forms** can be filled in and are saved in the PDF.
+- **Library:** cover pictures and a search inside all PDFs, without an index in the background.
+- **App lock** with a PIN, and with fingerprint or face on Android 10 and later. It keeps others out of Readora but does not encrypt the PDFs.
 
 ### Changed
 - **Saving bookmarks** writes only the change, usually a few KB, to the end of the same PDF. Readora no longer rewrites the whole file and no longer keeps copies in a `Readora Backups` folder. Existing backup folders are left as they are.

@@ -151,7 +151,8 @@ class MarkupController extends ChangeNotifier {
       y2: y,
       colorValue: _colorValue,
       strokeWidth: _strokeWidth,
-      filled: _tool != MarkupTool.line && _filled,
+      filled: _tool != MarkupTool.line && _tool != MarkupTool.pen && _filled,
+      points: _tool == MarkupTool.pen ? [x, y] : const [],
     );
     notifyListeners();
   }
@@ -160,7 +161,9 @@ class MarkupController extends ChangeNotifier {
   void updateDraft(double x, double y) {
     final current = _draft;
     if (current == null) return;
-    _draft = current.copyWith(x2: x, y2: y);
+    _draft = current.type == MarkupTool.pen
+        ? current.extended(x, y)
+        : current.copyWith(x2: x, y2: y);
     notifyListeners();
   }
 

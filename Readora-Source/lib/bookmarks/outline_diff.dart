@@ -30,6 +30,34 @@ List<BookmarkNode> withPages(
     ),
 ];
 
+/// The [colors] of the bookmarks in the PDF by id, for those of [tree] that have none yet. They
+/// come from another reader than the bookmarks, so both must agree.
+Map<String, int> colorsById(List<BookmarkNode> tree, List<Object?> colors) {
+  final result = <String, int>{};
+  bool read(List<BookmarkNode> nodes, List<Object?> colors) {
+    if (nodes.length != colors.length) return false;
+    for (final (index, node) in nodes.indexed) {
+      final [color as int?, children as List<Object?>] =
+          colors[index]! as List<Object?>;
+      if (color != null && node.color == null) result[node.id] = color;
+      if (!read(node.children, children)) return false;
+    }
+    return true;
+  }
+
+  return read(tree, colors) ? result : {};
+}
+
+List<BookmarkNode> withColors(
+  List<BookmarkNode> tree,
+  Map<String, int> colors,
+) => [
+  for (final node in tree)
+    node
+        .withColor(node.color ?? colors[node.id])
+        .copyWith(children: withColors(node.children, colors)),
+];
+
 /// Whether [nodes], as the viewer reads them, are the bookmarks of [tree].
 bool sameBookmarks(List<BookmarkNode> tree, List<PdfOutlineNode> nodes) {
   if (tree.length != nodes.length) return false;
@@ -61,10 +89,10 @@ OutlineDiff diffOutline(
 ) {
   final before = <String, BookmarkNode>{};
   final items = <String, _Item>{};
-  final root = _Item('', '', null);
+  final root = _Item('', '', null, null);
   void read(List<BookmarkNode> nodes, _Item parent) {
     for (final node in nodes) {
-      final item = _Item(node.id, node.title, parent);
+      final item = _Item(node.id, node.title, node.color, parent);
       before[node.id] = node;
       items[node.id] = item;
       parent.children.add(item);
@@ -135,7 +163,7 @@ OutlineDiff diffOutline(
       if (item == null) {
         final page = anyPageOf(node) ?? 1;
         steps.add(OutlineAddStep(parent.path, node.title, page - 1));
-        item = items[node.id] = _Item(node.id, node.title, parent);
+        item = items[node.id] = _Item(node.id, node.title, null, parent);
         siblings.add(item);
         if (siblings.length - 1 != index) move(item, parent, index);
         dest = PdfDest(page, PdfDestCommand.fit, null);
@@ -159,6 +187,10 @@ OutlineDiff diffOutline(
         } else {
           changedPages[node.id] = page;
         }
+      }
+      if (item.color != node.color) {
+        steps.add(OutlineColorStep(item.path, node.color));
+        item.color = node.color;
       }
       result.add(
         node.copyWith(
@@ -187,10 +219,11 @@ OutlineDiff diffOutline(
 }
 
 class _Item {
-  _Item(this.id, this.title, this.parent);
+  _Item(this.id, this.title, this.color, this.parent);
 
   final String id;
   String title;
+  int? color;
   _Item? parent;
   final List<_Item> children = [];
 
