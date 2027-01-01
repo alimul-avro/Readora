@@ -1,5 +1,16 @@
 # Changelog — Readora
 
+## 2027-01-01 — Readora 1.2.0: Internet Switch & Background Updates
+
+### Added
+- **Internet access** switch on Windows and Android. Readora makes no connection until you allow it, and contacts only GitHub, for updates only.
+- **Update automatically** switch. Readora looks for a new version once a day and installs it while you aren't using it: on Windows when the last window closes, on Android in the background, downloading on Wi-Fi only. If you had turned off automatic checks, that choice is kept.
+- **Check for updates** downloads the new version and shows what changed. The Android app now installs updates itself instead of opening the browser.
+
+### Security
+- Updates are installed only when they are signed with the project's own key. A failed install leaves the old version in place.
+- The Android app now has the `INTERNET` permission, which only the updater uses.
+
 ## 2026-12-28 — Readora 1.1.0: Auto-Hide/Settings Fix, Verified Self-Updater & UX Polish
 
 ### Fixed

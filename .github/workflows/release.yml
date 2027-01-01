@@ -103,7 +103,6 @@ jobs:
           flutter config --no-analytics
           flutter pub get
           flutter build windows --release `
-            --dart-define=READORA_VERSION=$env:VERSION `
             --build-name=$env:VERSION `
             --build-number=$env:BUILD_NUMBER
 
@@ -212,7 +211,6 @@ jobs:
           flutter config --no-analytics
           flutter pub get
           flutter build apk --release \
-            --dart-define=READORA_VERSION="$VERSION" \
             --build-name="$VERSION" \
             --build-number="$BUILD_NUMBER"
 
@@ -253,65 +251,5 @@ jobs:
           echo "APK asset: $(basename "$asset") ($(du -h "$asset" | cut -f1))"
           gh release upload "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" --clobber
 
-  publish:
-    name: Publish release
-    needs: [prepare, windows, android]
-    runs-on: ubuntu-latest
-    steps:
-      - name: Add checksums and publish
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.prepare.outputs.tag }}
-          VERSION: ${{ needs.prepare.outputs.version }}
-        run: |
-          set -euo pipefail
-          assets="$RUNNER_TEMP/assets"
-          rm -rf "$assets"
-          mkdir -p "$assets"
-          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir "$assets" \
-            --pattern "Readora-v${VERSION}-win64-portable.zip" \
-            --pattern "Readora-v${VERSION}-android.apk" \
-            --clobber
-
-          (
-            cd "$assets"
-            sha256sum "Readora-v${VERSION}-win64-portable.zip" "Readora-v${VERSION}-android.apk" > SHA256SUMS.txt
-          )
-          cat "$assets/SHA256SUMS.txt"
-          gh release upload "$TAG" "$assets/SHA256SUMS.txt" --repo "$GITHUB_REPOSITORY" --clobber
-
-          names="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name')"
-          for required in "Readora-v${VERSION}-win64-portable.zip" "Readora-v${VERSION}-android.apk" "SHA256SUMS.txt"; do
-            if ! grep -qxF "$required" <<< "$names"; then
-              echo "::error::Missing release asset $required."
-              exit 1
-            fi
-          done
-
-          notes="$RUNNER_TEMP/release-notes.md"
-          cat > "$notes" <<EOF
-          ## Readora ${TAG#v}
-
-          Downloads:
-          - Windows x64 portable (unzip, then run Readora.exe): Readora-v${VERSION}-win64-portable.zip
-          - Android signed release APK: Readora-v${VERSION}-android.apk
-
-          SHA-256 checksums for both files are in SHA256SUMS.txt.
-
-          Built from tag $TAG by GitHub Actions with Flutter $FLUTTER_VERSION.
-          EOF
-
-          gh release edit "$TAG" \
-            --repo "$GITHUB_REPOSITORY" \
-            --draft=false \
-            --latest \
-            --title "Readora $TAG — Windows x64 & Android" \
-            --notes-file "$notes"
-
-          latest_tag="$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq '.tag_name')"
-          if [[ "$latest_tag" != "$TAG" ]]; then
-            echo "::error::Release $TAG is not marked latest; the latest release is $latest_tag."
-            exit 1
-          fi
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json name,isDraft,isPrerelease,url,publishedAt,assets --jq '{name, isDraft, isPrerelease, url, publishedAt, assets: [.assets[] | {name, size}]}'
+  # The release stays a draft. Installed apps accept it only after SHA256SUMS.txt is signed on the
+  # owner's PC. See RELEASING.md.

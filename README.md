@@ -84,6 +84,22 @@ Compare each output with the matching line in `SHA256SUMS.txt`.
 
 ---
 
+## Internet access and updates
+
+Readora is private by default. **It makes no connection until you allow it**, and you can turn that off again at any time. Settings has the same three controls on Windows and Android:
+
+| Control | What it does |
+| --- | --- |
+| **Internet access** | Off: Readora never contacts the internet. On: it contacts only GitHub, for updates only. Your data is never sent. |
+| **Update automatically** | Looks for a new version once a day. Windows installs it when you close Readora. Android downloads on Wi-Fi only and installs while you aren't using Readora. |
+| **Check for updates** | Looks now, downloads the new version and shows what changed. |
+
+- Every update must be signed with the project's own key. Readora refuses a file that is unsigned, changed or damaged, and keeps the old version when an install fails.
+- Android has one network permission for everything. It can't be limited to updates, so the **Internet access** switch is enforced by Readora itself. The code is in [`app_updater.dart`](Readora-Source/lib/core/services/app_updater.dart).
+- On Android, the first update may ask you to allow Readora to install updates.
+
+---
+
 ## Why Readora?
 
 Readora is built for long reading sessions. It opens local PDFs fast, remembers where you stopped, lets you reorganize bookmarks and mark up pages without leaving the document, and keeps your library on your device. No account, no cloud, no sign-in.
@@ -100,7 +116,7 @@ Readora is built for long reading sessions. It opens local PDFs fast, remembers 
 - **Native PDF integration.** On Windows: `.pdf` association helpers, drag-and-drop, file arguments, single-instance activation, and warm-start forwarding. On Android: Open with and Share targets with streaming `content://` handling and scoped Storage Access Framework permissions (no broad storage access).
 - **Fast with large documents.** PDFium rendering, file-backed streaming instead of loading whole PDFs into memory, a 64 MB decoded-image cache cap, and buffer release for inactive tabs. Text search, reading history (Back/Forward and `Alt+←` / `Alt+→` on Windows), and a Document Information inspector are built in.
 - **Polished notifications.** A Liquid Glass capsule for errors, warnings, progress, and actions, with priority queuing, swipe or tap to dismiss, and a 50-item history.
-- **Keeps itself current.** Readora checks GitHub Releases on startup. On Windows, update in one click; on Android, the newest APK opens in your browser.
+- **Updates on your terms.** Separate switches for internet access and automatic updates, on Windows and Android. Updates are signed.
 
 ### Windows and Android at a glance
 
@@ -110,6 +126,7 @@ Readora is built for long reading sessions. It opens local PDFs fast, remembers 
 | Workspace | Tab Mode or native Window Mode | Tabs with a compact switcher |
 | Opening PDFs | Open dialog, drag and drop, file arguments, Open With | Open with, Share, system file picker (SAF) |
 | File browsing | Drives, Desktop, Documents, Downloads | Authorized SAF folders |
+| Updates | Signed, in the background if you allow it | Signed, in the background if you allow it |
 | Extras | Keyboard shortcuts, multi-window, full-screen | Two-tap clean reading mode |
 
 <details>
