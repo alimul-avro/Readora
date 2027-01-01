@@ -21,6 +21,10 @@ extension _ScreenMarks on _ReaderScreenState {
         if (digest != sourceDigest) continue;
         _changeMarks(() {
           final own = _marks.where((mark) => !mark.shown).toList();
+          // Saved just before the app was ended.
+          own.removeWhere(
+            (mark) => !mark.stored && found.any((other) => other.isSame(mark)),
+          );
           _marks = [
             for (final mark in found)
               if (!own.any(mark.isSame) && !_removedMarks.any(mark.isSame))

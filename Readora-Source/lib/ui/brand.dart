@@ -51,34 +51,70 @@ abstract final class Brand {
       ? const ['Segoe UI', 'Roboto', 'sans-serif']
       : const ['Roboto', 'sans-serif'];
 
-  static ThemeData light() => _theme(Brightness.light);
-  static ThemeData dark() => _theme(Brightness.dark);
+  static ThemeData light({
+    ReadoraPalette palette = ReadoraPalette.readora,
+    bool contrast = false,
+  }) => _theme(Brightness.light, palette, contrast: contrast);
 
-  static ThemeData _theme(Brightness brightness) {
+  /// [black] is for OLED screens, where black pixels use no power.
+  static ThemeData dark({
+    ReadoraPalette palette = ReadoraPalette.readora,
+    bool black = false,
+    bool contrast = false,
+  }) => _theme(Brightness.dark, palette, black: black, contrast: contrast);
+
+  static ThemeData _theme(
+    Brightness brightness,
+    ReadoraPalette palette, {
+    bool black = false,
+    bool contrast = false,
+  }) {
     final isDark = brightness == Brightness.dark;
-    final activePrimary = isDark ? primaryDark : primaryLight;
+    final tone = palette.tone(isDark);
+    final activePrimary = contrast
+        ? (isDark ? const Color(0xFF9CC2FF) : const Color(0xFF0B3BA8))
+        : tone.primary;
+    final white = activePrimary.computeLuminance() > .45 ? ink : Brand.white;
+    final background = contrast || black && isDark
+        ? (isDark ? const Color(0xFF000000) : Brand.white)
+        : tone.background;
+    final surface = contrast
+        ? background
+        : black && isDark
+        ? Color.alphaBlend(const Color(0x8C000000), tone.surface)
+        : tone.surface;
+    final elevated = contrast
+        ? (isDark ? const Color(0xFF101010) : Brand.white)
+        : tone.elevated;
+    final border = contrast
+        ? (isDark ? const Color(0xFFBFC7D5) : const Color(0xFF3A4352))
+        : tone.border;
+    final text = contrast
+        ? (isDark ? Brand.white : const Color(0xFF000000))
+        : isDark
+        ? darkTextPrimary
+        : lightTextPrimary;
+    final quiet = contrast
+        ? (isDark ? const Color(0xFFE2E8F2) : const Color(0xFF20262F))
+        : isDark
+        ? darkTextSecondary
+        : lightTextSecondary;
+    Color wash(double strength) =>
+        Color.alphaBlend(activePrimary.withValues(alpha: strength), surface);
     final activeAccent = isDark ? accentDark : accentLight;
 
     final scheme = ColorScheme(
       brightness: brightness,
       primary: activePrimary,
       onPrimary: white,
-      primaryContainer: isDark
-          ? const Color(0xFF1B335F)
-          : const Color(0xFFDCE8FF),
-      onPrimaryContainer: isDark
-          ? const Color(0xFFE5EEFF)
-          : const Color(0xFF12327E),
-      secondary: secondary,
+      primaryContainer: wash(isDark ? .28 : .15),
+      onPrimaryContainer: text,
+      secondary: Color.lerp(activePrimary, neutral, .35)!,
       onSecondary: isDark ? ink : white,
-      secondaryContainer: isDark
-          ? const Color(0xFF1B273A)
-          : const Color(0xFFE5EEFB),
-      onSecondaryContainer: isDark
-          ? const Color(0xFFD8E4FA)
-          : const Color(0xFF193C8E),
+      secondaryContainer: wash(isDark ? .14 : .09),
+      onSecondaryContainer: text,
       tertiary: activeAccent,
-      onTertiary: white,
+      onTertiary: Brand.white,
       tertiaryContainer: isDark
           ? const Color(0xFF471615)
           : const Color(0xFFFFE4E2),
@@ -86,26 +122,24 @@ abstract final class Brand {
           ? const Color(0xFFFFD8D6)
           : const Color(0xFF8B1611),
       error: activeAccent,
-      onError: white,
+      onError: Brand.white,
       errorContainer: isDark
           ? const Color(0xFF471615)
           : const Color(0xFFFFE4E2),
       onErrorContainer: isDark
           ? const Color(0xFFFFD8D6)
           : const Color(0xFF8B1611),
-      surface: isDark ? darkSurface : lightSurface,
-      onSurface: isDark ? darkTextPrimary : lightTextPrimary,
-      surfaceContainerHighest: isDark ? darkElevated : lightElevated,
-      onSurfaceVariant: isDark ? darkTextSecondary : lightTextSecondary,
-      outline: isDark ? darkBorder : lightBorder,
-      outlineVariant: isDark
-          ? const Color(0xFF212B3B)
-          : const Color(0xFFE1E8F2),
+      surface: surface,
+      onSurface: text,
+      surfaceContainerHighest: elevated,
+      onSurfaceVariant: quiet,
+      outline: border,
+      outlineVariant: contrast ? border : Color.lerp(border, surface, .35)!,
       shadow: const Color(0xFF000000),
       scrim: const Color(0xFF000000),
       inverseSurface: isDark ? lightElevated : const Color(0xFF161E2B),
-      onInverseSurface: isDark ? lightTextPrimary : white,
-      inversePrimary: isDark ? primaryLight : primaryDark,
+      onInverseSurface: isDark ? lightTextPrimary : Brand.white,
+      inversePrimary: palette.tone(!isDark).primary,
     );
 
     final base = ThemeData(
@@ -114,9 +148,9 @@ abstract final class Brand {
       fontFamily: uiFontFamily,
       fontFamilyFallback: uiFontFallback,
       colorScheme: scheme,
-      scaffoldBackgroundColor: isDark ? darkBackground : lightBackground,
-      canvasColor: isDark ? darkSurface : lightSurface,
-      dividerColor: isDark ? darkBorder : lightBorder,
+      scaffoldBackgroundColor: background,
+      canvasColor: surface,
+      dividerColor: border,
       splashColor: activePrimary.withValues(alpha: .14),
       highlightColor: activePrimary.withValues(alpha: .08),
     );
@@ -129,26 +163,34 @@ abstract final class Brand {
         scrolledUnderElevation: 0,
       ),
       dialogTheme: DialogThemeData(
-        backgroundColor: isDark
-            ? const Color(0xE817202E)
-            : const Color(0xF2FAFCFF),
+        backgroundColor: contrast
+            ? surface
+            : Color.lerp(surface, elevated, .6)!.withValues(alpha: .95),
         surfaceTintColor: Colors.transparent,
         elevation: 24,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(24),
           side: BorderSide(
-            color: isDark ? const Color(0x33FFFFFF) : const Color(0xCCFFFFFF),
+            color: contrast
+                ? border
+                : isDark
+                ? const Color(0x33FFFFFF)
+                : const Color(0xCCFFFFFF),
           ),
         ),
       ),
       popupMenuTheme: PopupMenuThemeData(
-        color: isDark ? const Color(0xEB151E2C) : const Color(0xF5F8FBFF),
+        color: Color.lerp(surface, elevated, .5)!.withValues(alpha: .96),
         surfaceTintColor: Colors.transparent,
         elevation: 18,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
           side: BorderSide(
-            color: isDark ? const Color(0x2EFFFFFF) : const Color(0xD9FFFFFF),
+            color: contrast
+                ? border
+                : isDark
+                ? const Color(0x2EFFFFFF)
+                : const Color(0xD9FFFFFF),
           ),
         ),
         textStyle: TextStyle(
@@ -161,11 +203,9 @@ abstract final class Brand {
         waitDuration: const Duration(milliseconds: 420),
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: isDark ? const Color(0xEB182232) : const Color(0xF2FFFFFF),
+          color: elevated.withValues(alpha: .96),
           borderRadius: BorderRadius.circular(10),
-          border: Border.all(
-            color: isDark ? const Color(0x38FFFFFF) : const Color(0xCCDAE3F0),
-          ),
+          border: Border.all(color: isDark ? const Color(0x38FFFFFF) : border),
           boxShadow: [
             BoxShadow(
               color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
@@ -184,7 +224,7 @@ abstract final class Brand {
         backgroundColor: isDark
             ? const Color(0xF01A2434)
             : const Color(0xF0151E2C),
-        contentTextStyle: const TextStyle(color: white, fontSize: 13),
+        contentTextStyle: const TextStyle(color: Brand.white, fontSize: 13),
         actionTextColor: const Color(0xFF93C5FD),
         behavior: SnackBarBehavior.floating,
         shape: RoundedRectangleBorder(
@@ -197,11 +237,9 @@ abstract final class Brand {
           borderSide: BorderSide(color: activePrimary, width: 2),
         ),
         enabledBorder: UnderlineInputBorder(
-          borderSide: BorderSide(color: isDark ? darkBorder : lightBorder),
+          borderSide: BorderSide(color: border),
         ),
-        hintStyle: TextStyle(
-          color: isDark ? darkTextSecondary : lightTextSecondary,
-        ),
+        hintStyle: TextStyle(color: quiet),
       ),
       textSelectionTheme: TextSelectionThemeData(
         cursorColor: activePrimary,
@@ -226,4 +264,205 @@ abstract final class Brand {
       ),
     );
   }
+}
+
+/// The colors of a theme in light or dark mode.
+class PaletteTone {
+  const PaletteTone({
+    required this.primary,
+    required this.background,
+    required this.surface,
+    required this.elevated,
+    required this.border,
+  });
+
+  final Color primary;
+  final Color background;
+  final Color surface;
+  final Color elevated;
+  final Color border;
+}
+
+/// The color themes. Each works in light and in dark mode.
+enum ReadoraPalette {
+  readora(
+    'Readora blue',
+    PaletteTone(
+      primary: Brand.primaryLight,
+      background: Brand.lightBackground,
+      surface: Brand.lightSurface,
+      elevated: Brand.lightElevated,
+      border: Brand.lightBorder,
+    ),
+    PaletteTone(
+      primary: Brand.primaryDark,
+      background: Brand.darkBackground,
+      surface: Brand.darkSurface,
+      elevated: Brand.darkElevated,
+      border: Brand.darkBorder,
+    ),
+  ),
+  paper(
+    'Warm paper',
+    PaletteTone(
+      primary: Color(0xFF9A5B1E),
+      background: Color(0xFFF1E8D8),
+      surface: Color(0xFFFBF5E9),
+      elevated: Color(0xFFFFFCF5),
+      border: Color(0xFFE3D5BD),
+    ),
+    PaletteTone(
+      primary: Color(0xFFE0A45C),
+      background: Color(0xFF14100B),
+      surface: Color(0xFF1F1912),
+      elevated: Color(0xFF2A2219),
+      border: Color(0xFF3E3325),
+    ),
+  ),
+  forest(
+    'Forest',
+    PaletteTone(
+      primary: Color(0xFF1F7A4A),
+      background: Color(0xFFE6EFE8),
+      surface: Color(0xFFF5FAF6),
+      elevated: Color(0xFFFFFFFF),
+      border: Color(0xFFCFE0D4),
+    ),
+    PaletteTone(
+      primary: Color(0xFF5CC48A),
+      background: Color(0xFF08100C),
+      surface: Color(0xFF111B15),
+      elevated: Color(0xFF18261E),
+      border: Color(0xFF27392E),
+    ),
+  ),
+  ocean(
+    'Ocean',
+    PaletteTone(
+      primary: Color(0xFF0B7285),
+      background: Color(0xFFE3EFF2),
+      surface: Color(0xFFF3FAFB),
+      elevated: Color(0xFFFFFFFF),
+      border: Color(0xFFC9DFE4),
+    ),
+    PaletteTone(
+      primary: Color(0xFF4FC3D9),
+      background: Color(0xFF061014),
+      surface: Color(0xFF0E1B21),
+      elevated: Color(0xFF15272F),
+      border: Color(0xFF233B45),
+    ),
+  ),
+  lavender(
+    'Lavender',
+    PaletteTone(
+      primary: Color(0xFF6D4AC8),
+      background: Color(0xFFEDE9F6),
+      surface: Color(0xFFF9F7FE),
+      elevated: Color(0xFFFFFFFF),
+      border: Color(0xFFDCD4EE),
+    ),
+    PaletteTone(
+      primary: Color(0xFFA48BF2),
+      background: Color(0xFF0D0A15),
+      surface: Color(0xFF171225),
+      elevated: Color(0xFF211A34),
+      border: Color(0xFF342A4D),
+    ),
+  ),
+  rose(
+    'Rose',
+    PaletteTone(
+      primary: Color(0xFFB8326B),
+      background: Color(0xFFF6E9EE),
+      surface: Color(0xFFFDF6F9),
+      elevated: Color(0xFFFFFFFF),
+      border: Color(0xFFEBD3DD),
+    ),
+    PaletteTone(
+      primary: Color(0xFFF0769F),
+      background: Color(0xFF130A0E),
+      surface: Color(0xFF201218),
+      elevated: Color(0xFF2C1A22),
+      border: Color(0xFF432833),
+    ),
+  ),
+  sunset(
+    'Sunset',
+    PaletteTone(
+      primary: Color(0xFFC2481C),
+      background: Color(0xFFF7EAE3),
+      surface: Color(0xFFFEF7F3),
+      elevated: Color(0xFFFFFFFF),
+      border: Color(0xFFEDD5C9),
+    ),
+    PaletteTone(
+      primary: Color(0xFFFF8A5C),
+      background: Color(0xFF140B07),
+      surface: Color(0xFF21140E),
+      elevated: Color(0xFF2E1D15),
+      border: Color(0xFF462D21),
+    ),
+  ),
+  nord(
+    'Nord',
+    PaletteTone(
+      primary: Color(0xFF4C6A96),
+      background: Color(0xFFE5E9F0),
+      surface: Color(0xFFF2F4F8),
+      elevated: Color(0xFFFFFFFF),
+      border: Color(0xFFD0D7E3),
+    ),
+    PaletteTone(
+      primary: Color(0xFF88C0D0),
+      background: Color(0xFF242933),
+      surface: Color(0xFF2E3440),
+      elevated: Color(0xFF3B4252),
+      border: Color(0xFF4C566A),
+    ),
+  ),
+  solarized(
+    'Solarized',
+    PaletteTone(
+      primary: Color(0xFF1F78B4),
+      background: Color(0xFFEEE8D5),
+      surface: Color(0xFFFDF6E3),
+      elevated: Color(0xFFFFFDF5),
+      border: Color(0xFFDDD6C1),
+    ),
+    PaletteTone(
+      primary: Color(0xFF4AA3DF),
+      background: Color(0xFF00212B),
+      surface: Color(0xFF002B36),
+      elevated: Color(0xFF073642),
+      border: Color(0xFF1D4B57),
+    ),
+  ),
+  graphite(
+    'Graphite',
+    PaletteTone(
+      primary: Color(0xFF4A5568),
+      background: Color(0xFFECEDEF),
+      surface: Color(0xFFF8F8F9),
+      elevated: Color(0xFFFFFFFF),
+      border: Color(0xFFD8DADF),
+    ),
+    PaletteTone(
+      primary: Color(0xFFB4BCC9),
+      background: Color(0xFF0B0B0C),
+      surface: Color(0xFF161618),
+      elevated: Color(0xFF202023),
+      border: Color(0xFF333338),
+    ),
+  );
+
+  const ReadoraPalette(this.label, this._light, this._dark);
+  final String label;
+  final PaletteTone _light;
+  final PaletteTone _dark;
+
+  PaletteTone tone(bool dark) => dark ? _dark : _light;
+
+  static ReadoraPalette fromName(String? name) =>
+      values.asNameMap()[name] ?? readora;
 }

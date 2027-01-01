@@ -70,8 +70,10 @@ extension _ScreenSaving on _ReaderScreenState {
   /// Saves a moment after the last change, so that a few changes become one save.
   void _scheduleAutoSave() {
     _autoSaveTimer?.cancel();
+    _workTimer?.cancel();
+    _workTimer = Timer(const Duration(milliseconds: 500), _writeWork);
     if (!_savesByItself || !hasPendingBookmarkEdits) return;
-    _autoSaveTimer = Timer(const Duration(milliseconds: 1200), () {
+    _autoSaveTimer = Timer(_prefs.saveDelay, () {
       if (mounted) unawaited(saveInPlace(quiet: true));
     });
   }
@@ -115,7 +117,11 @@ extension _ScreenSaving on _ReaderScreenState {
       return await save;
     } finally {
       _saving = null;
-      if (mounted && hasPendingBookmarkEdits) _scheduleAutoSave();
+      if (mounted &&
+          hasPendingBookmarkEdits &&
+          !(_inUseTimer?.isActive ?? false)) {
+        _scheduleAutoSave();
+      }
     }
   }
 
@@ -140,16 +146,18 @@ extension _ScreenSaving on _ReaderScreenState {
       if (!quiet) busy = true;
       _activeSession?.saveState = DocumentSaveState.saving;
     });
+    final path = localPath!;
     try {
-      final digest = Platform.isAndroid
-          ? await _appendOnAndroid(changes)
-          : await appendToPdf(
-              localPath!,
-              sourceDigest!,
-              changes,
-              password: _password,
-            );
+      unawaited(_warnOfSpace(path));
+      final digest = await _whenFree(
+        () => Platform.isAndroid
+            ? _appendOnAndroid(changes)
+            : appendToPdf(path, sourceDigest!, changes, password: _password),
+        quiet: quiet,
+      );
+      _staleFiles.add(path);
       if (!mounted || documentId != id) return true;
+      _saves++;
       _update(() {
         sourceDigest = digest;
         _autoSaveFailed = false;
@@ -165,6 +173,10 @@ extension _ScreenSaving on _ReaderScreenState {
         if (removed.any((mark) => mark.shown)) _reloadViewer();
       });
       if (bookmarks) await _clearSavedOverrides();
+      await _writeWork();
+      if (quiet) _showSaved();
+      _offerTidy();
+      unawaited(_rememberContent());
       await _syncWindowTitle();
       if (!quiet) {
         await _persistState();
@@ -175,6 +187,22 @@ extension _ScreenSaving on _ReaderScreenState {
     } catch (error) {
       final text = error is RemoteError ? _workerMessage(error) : '$error';
       final readOnly = text.contains('READ_ONLY_PROVIDER');
+      if (quiet && mounted && documentId == id && _isInUse(text)) {
+        notice(
+          'Another program is using "$name". Your changes are kept, and Readora tries again in a minute.',
+          kind: ReadoraNotificationKind.warning,
+        );
+        _update(() {
+          _activeSession?.saveState = DocumentSaveState.unsaved;
+        });
+        _inUseTimer?.cancel();
+        _inUseTimer = Timer(const Duration(minutes: 1), () {
+          if (mounted && documentId == id) {
+            unawaited(saveInPlace(quiet: true));
+          }
+        });
+        return false;
+      }
       if (mounted && documentId == id) {
         _update(() {
           _autoSaveFailed = true;
@@ -261,6 +289,7 @@ extension _ScreenSaving on _ReaderScreenState {
     for (final mark in _marks) {
       mark.shown = mark.stored;
     }
+    if (localPath case final path?) _newFileRevision(path);
     revision++;
   }
 
@@ -662,23 +691,45 @@ extension _ScreenSaving on _ReaderScreenState {
       return;
     }
     final id = documentId ?? name;
+    await _rewrite(
+      doing: next.isEmpty ? 'Removing the password…' : 'Protecting "$name"…',
+      write: (target) =>
+          changePassword(path, target, oldPassword: _password, password: next),
+      done: next.isEmpty
+          ? 'The password was removed.'
+          : 'The PDF opens only with the password now.',
+      after: () async {
+        if (next.isEmpty) {
+          _passwords.remove(id);
+        } else {
+          _passwords[id] = next;
+          await _covers.remove(id);
+        }
+      },
+    );
+  }
+
+  /// Writes the open PDF anew with [write], and opens it again at the same place.
+  Future<bool> _rewrite({
+    required String doing,
+    required Future<void> Function(String target) write,
+    required String done,
+    Future<void> Function()? after,
+  }) async {
+    final path = localPath;
+    if (path == null || busy) return false;
     final place = currentDestination();
     final target = Platform.isAndroid
         ? '${Directory.systemTemp.path}/readora-staged-${DateTime.now().microsecondsSinceEpoch}.pdf'
         : '$path.${DateTime.now().microsecondsSinceEpoch}.tmp';
     final progress = _notifications.notify(
-      message: next.isEmpty ? 'Removing the password…' : 'Protecting "$name"…',
+      message: doing,
       kind: ReadoraNotificationKind.progress,
     );
     _update(() => busy = true);
     try {
-      await changePassword(
-        path,
-        target,
-        oldPassword: _password,
-        password: next,
-      );
-      if (!mounted) return;
+      await write(target);
+      if (!mounted) return false;
       final String? digest;
       if (Platform.isAndroid) {
         digest = await _replaceOnAndroid(target);
@@ -686,22 +737,14 @@ extension _ScreenSaving on _ReaderScreenState {
         if (await fingerprint(path) != sourceDigest) {
           throw StateError('The PDF changed since it was opened.');
         }
+        if (documentId case final id?) _letGoOfDocument(id);
         _update(() => _viewerClosed = true);
         digest = await _replaceFile(target, path);
       }
-      if (next.isEmpty) {
-        _passwords.remove(id);
-      } else {
-        _passwords[id] = next;
-        await _covers.remove(id);
-      }
+      await after?.call();
       sourceDigest = digest;
-      notice(
-        next.isEmpty
-            ? 'The password was removed.'
-            : 'The PDF opens only with the password now.',
-        kind: ReadoraNotificationKind.success,
-      );
+      notice(done, kind: ReadoraNotificationKind.success);
+      return true;
     } catch (error) {
       notice(
         'The PDF was not changed: ${switch (error) {
@@ -712,6 +755,7 @@ extension _ScreenSaving on _ReaderScreenState {
         }}',
         kind: ReadoraNotificationKind.error,
       );
+      return false;
     } finally {
       await _deleteStaged(target);
       _notifications.dismissById(progress);
@@ -724,6 +768,7 @@ extension _ScreenSaving on _ReaderScreenState {
           for (final mark in _marks) {
             mark.shown = mark.stored;
           }
+          _newFileRevision(path);
           revision++;
         });
       }

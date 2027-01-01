@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdf_cos/pdf_cos.dart';
 import 'package:pdf_document/pdf_document.dart';
 
+import '../core/preferences.dart';
 import '../explorer/explorer_service.dart';
 import '../ui/liquid_glass.dart';
 import '../workspace/document_session.dart';
@@ -263,10 +264,20 @@ Future<void> showPerformanceDiagnosticsDialog(
               'PDFium decoded image cache cap',
               ExplorerService.formatBytes(pageImageCacheBytes),
             ),
+            for (final MapEntry(key: version, value: speed)
+                in Preferences.instance.speeds.entries.toList().reversed)
+              if (speed is List && speed.length == 3)
+                _infoRow(
+                  context,
+                  'Version $version',
+                  'starts in ${speed[0]} ms, opens a PDF in ${speed[1]} ms',
+                ),
             _infoRow(
               context,
               'Inactive tab policy',
-              'Unmounted (native page buffers released; state retained)',
+              Preferences.instance.effort == Effort.light
+                  ? 'Closed, and opened again when chosen'
+                  : 'The last ones stay open',
             ),
           ],
         ),

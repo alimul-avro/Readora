@@ -25,6 +25,7 @@ class StoredReaderState {
 /// * v3 — documents.rotation, annotations table.
 /// * v4 — bookmark_overrides table for instant, persistent destination updates.
 /// * v5 — workspace_tabs table for multi-document Tab Mode restoration & recovery.
+/// * v6 — documents.page_count, documents.size, documents.content for the library.
 ///
 /// Migrations only ever add columns or tables; user documents, history and
 /// settings are never dropped. Bump [schemaVersion] and extend [migration] for
@@ -33,7 +34,7 @@ class ReaderDatabase extends GeneratedDatabase {
   ReaderDatabase(super.executor);
 
   @override
-  int get schemaVersion => 5;
+  int get schemaVersion => 6;
 
   @override
   Iterable<TableInfo<Table, Object?>> get allTables => const [];
@@ -60,7 +61,9 @@ class ReaderDatabase extends GeneratedDatabase {
       fit_mode TEXT NOT NULL DEFAULT 'fitWidth',
       single_page INTEGER NOT NULL DEFAULT 0 CHECK(single_page IN (0, 1)),
       missing INTEGER NOT NULL DEFAULT 0 CHECK(missing IN (0, 1)),
-      rotation INTEGER NOT NULL DEFAULT 0
+      rotation INTEGER NOT NULL DEFAULT 0,
+      page_count INTEGER NOT NULL DEFAULT 0, size INTEGER NOT NULL DEFAULT 0,
+      content TEXT NOT NULL DEFAULT ''
     )''');
       await _createIndexes();
       await _createSettings();
@@ -101,6 +104,17 @@ class ReaderDatabase extends GeneratedDatabase {
       }
       if (from < 5) {
         await _createWorkspaceTabs();
+      }
+      if (from < 6) {
+        for (final column in const [
+          'page_count INTEGER NOT NULL DEFAULT 0',
+          'size INTEGER NOT NULL DEFAULT 0',
+          "content TEXT NOT NULL DEFAULT ''",
+        ]) {
+          if (!await _hasColumn('documents', column.split(' ').first)) {
+            await customStatement('ALTER TABLE documents ADD COLUMN $column');
+          }
+        }
       }
     },
   );
@@ -214,9 +228,34 @@ class ReaderDatabase extends GeneratedDatabase {
     ],
   );
 
+  /// Remembers what the library shows, and by what a moved PDF is known again.
+  Future<void> rememberContent(
+    String id, {
+    required int pages,
+    required int size,
+    required String content,
+  }) => customStatement(
+    'UPDATE documents SET page_count=?,size=?,content=? WHERE id=?',
+    [pages, size, content, id],
+  );
+
+  Future<bool> knows(String id) async => (await customSelect(
+    'SELECT 1 FROM documents WHERE id=?',
+    variables: [Variable.withString(id)],
+  ).get()).isNotEmpty;
+
+  /// Other documents that had this content when they were last open.
+  Future<List<String>> withContent(String content) async => [
+    for (final row in await customSelect(
+      "SELECT id FROM documents WHERE content=? AND content<>'' ORDER BY last_opened DESC",
+      variables: [Variable.withString(content)],
+    ).get())
+      row.read<String>('id'),
+  ];
+
   Future<List<Map<String, Object?>>> recentDocuments() async {
     final rows = await customSelect(
-      'SELECT id,name,last_opened,pinned,page,missing FROM documents ORDER BY pinned DESC,last_opened DESC',
+      'SELECT id,name,last_opened,pinned,page,missing,page_count,size FROM documents ORDER BY pinned DESC,last_opened DESC',
     ).get();
     return rows.map((row) => row.data).toList();
   }
@@ -232,14 +271,14 @@ class ReaderDatabase extends GeneratedDatabase {
   /// Moves a document record to a new URI without discarding history or markup.
   Future<void> relinkDocument(String oldId, String newId, String name) async {
     final rows = await customSelect(
-      'SELECT page,x,y,zoom,history,last_opened,pinned,fit_mode,single_page,rotation FROM documents WHERE id=?',
+      'SELECT page,x,y,zoom,history,last_opened,pinned,fit_mode,single_page,rotation,page_count,size,content FROM documents WHERE id=?',
       variables: [Variable.withString(oldId)],
     ).get();
     if (rows.isEmpty) return;
     final row = rows.single;
     await transaction(() async {
       await customStatement(
-        'INSERT OR REPLACE INTO documents(id,name,last_opened,pinned,page,x,y,zoom,history,fit_mode,single_page,missing,rotation) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?)',
+        'INSERT OR REPLACE INTO documents(id,name,last_opened,pinned,page,x,y,zoom,history,fit_mode,single_page,missing,rotation,page_count,size,content) VALUES(?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?)',
         [
           newId,
           name,
@@ -253,6 +292,9 @@ class ReaderDatabase extends GeneratedDatabase {
           row.read<String>('fit_mode'),
           row.read<int>('single_page'),
           row.read<int>('rotation'),
+          row.read<int>('page_count'),
+          row.read<int>('size'),
+          row.read<String>('content'),
         ],
       );
       if (oldId != newId) {
@@ -268,6 +310,10 @@ class ReaderDatabase extends GeneratedDatabase {
           'UPDATE OR REPLACE settings SET key=? WHERE key=?',
           ['view:$newId', 'view:$oldId'],
         );
+        await customStatement(
+          'UPDATE OR REPLACE settings SET key=? WHERE key=?',
+          ['work:$newId', 'work:$oldId'],
+        );
         await customStatement('DELETE FROM documents WHERE id=?', [oldId]);
       }
     });
@@ -278,7 +324,29 @@ class ReaderDatabase extends GeneratedDatabase {
     [missing ? 1 : 0, id],
   );
 
+  /// The settings of the app, read in one step at the first use.
+  Future<Map<String, String>>? _settings;
+
+  /// Settings that belong to one document are read when it opens.
+  static bool _isOwn(String key) =>
+      key.startsWith('view:') || key.startsWith('work:');
+
+  Future<Map<String, String>> _readSettings() async => {
+    for (final row in await customSelect(
+      "SELECT key,value FROM settings WHERE key NOT LIKE 'view:%' AND key NOT LIKE 'work:%'",
+    ).get())
+      row.read<String>('key'): row.read<String>('value'),
+  };
+
   Future<String?> setting(String key) async {
+    if (!_isOwn(key)) {
+      try {
+        return (await (_settings ??= _readSettings()))[key];
+      } catch (_) {
+        _settings = null;
+        rethrow;
+      }
+    }
     final rows = await customSelect(
       'SELECT value FROM settings WHERE key=?',
       variables: [Variable.withString(key)],
@@ -286,10 +354,24 @@ class ReaderDatabase extends GeneratedDatabase {
     return rows.isEmpty ? null : rows.single.read<String>('value');
   }
 
-  Future<void> setSetting(String key, String value) => customStatement(
-    'INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
-    [key, value],
-  );
+  Future<void> setSetting(String key, String value) async {
+    if (!_isOwn(key)) {
+      final known = await (_settings ?? Future.value(<String, String>{}));
+      known[key] = value;
+    }
+    await customStatement(
+      'INSERT INTO settings(key,value) VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+      [key, value],
+    );
+  }
+
+  Future<void> removeSetting(String key) async {
+    (await (_settings ?? Future.value(<String, String>{}))).remove(key);
+    await customStatement('DELETE FROM settings WHERE key=?', [key]);
+  }
+
+  /// All settings of the app, for a backup.
+  Future<Map<String, String>> allSettings() => _readSettings();
 
   Future<String?> panelPreference(String id) async {
     final rows = await customSelect(
@@ -313,7 +395,10 @@ class ReaderDatabase extends GeneratedDatabase {
         'DELETE FROM bookmark_overrides WHERE document_id=?',
         [id],
       );
-      await customStatement('DELETE FROM settings WHERE key=?', ['view:$id']);
+      await customStatement('DELETE FROM settings WHERE key IN (?,?)', [
+        'view:$id',
+        'work:$id',
+      ]);
       await customStatement('DELETE FROM documents WHERE id=?', [id]);
     });
   }

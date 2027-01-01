@@ -366,6 +366,17 @@ extension _ScreenSettings on _ReaderScreenState {
                             setDialogState(() {});
                           },
                         ),
+                      const LookSettings(),
+                      const Divider(),
+                      Text(
+                        'Speed and battery',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.primary,
+                        ),
+                      ),
+                      const EffortSettings(),
                       const Divider(),
                       Text(
                         'Saving',
@@ -393,6 +404,7 @@ extension _ScreenSettings on _ReaderScreenState {
                           setDialogState(() {});
                         },
                       ),
+                      if (_autoSave) const SaveDelaySettings(),
                       const Divider(),
                       Text(
                         'Toolbar & Panels',
@@ -675,6 +687,16 @@ extension _ScreenSettings on _ReaderScreenState {
                       ),
                       const Divider(),
                       Text(
+                        'Privacy',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.primary,
+                        ),
+                      ),
+                      const PrivacySettings(),
+                      const Divider(),
+                      Text(
                         'Updates, Performance & Info',
                         style: TextStyle(
                           fontSize: 12,
@@ -691,6 +713,18 @@ extension _ScreenSettings on _ReaderScreenState {
                         contentPadding: const EdgeInsets.symmetric(
                           horizontal: 6,
                         ),
+                        leading: const Icon(Icons.folder_outlined, size: 19),
+                        title: const Text('Storage…'),
+                        onTap: () {
+                          Navigator.pop(dialogContext);
+                          unawaited(_showStorage());
+                        },
+                      ),
+                      ListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
                         leading: const Icon(Icons.speed_outlined, size: 19),
                         title: const Text('Performance diagnostics…'),
                         onTap: () {
@@ -701,7 +735,7 @@ extension _ScreenSettings on _ReaderScreenState {
                               this.context,
                               sessions: _sessions,
                               activeSession: _activeSession,
-                              pageImageCacheBytes: _pageImageCacheBytes,
+                              pageImageCacheBytes: _imageBytes,
                             ),
                           );
                         },

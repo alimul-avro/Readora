@@ -38,6 +38,9 @@ class FlutterWindow : public Win32Window {
   void SetupActivationChannel();
   void DeliverActivatedPaths(const std::vector<std::string>& paths);
 
+  // Lets Dart save before Windows shuts down. Waits a few seconds at most.
+  void SaveBeforeShutdown();
+
   // The project to run.
   flutter::DartProject project_;
   bool is_primary_;
@@ -48,6 +51,8 @@ class FlutterWindow : public Win32Window {
   // Method channel delivering warm-start document activations to Dart.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       activation_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      window_channel_;
   bool dart_ready_ = false;
   std::vector<std::string> pending_paths_;
 };

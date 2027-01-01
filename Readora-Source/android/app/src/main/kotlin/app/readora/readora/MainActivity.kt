@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.BatteryManager
+import android.os.PowerManager
 import android.os.Build
 import android.os.Bundle
 import android.os.CancellationSignal
@@ -53,6 +55,9 @@ class MainActivity : FlutterActivity() {
 
     private var pendingSave: PendingSave? = null
 
+    /** Set by the main thread, and looked at between the parts of a document that is being copied. */
+    @Volatile private var openingCancelled = false
+
     /** Cached copies that a tab uses. Only the executor changes it. */
     private val openCopies = mutableSetOf<String>()
     private var pendingResult: MethodChannel.Result? = null
@@ -65,7 +70,25 @@ class MainActivity : FlutterActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        useFastScreen()
         captureIncomingIntent(intent)
+    }
+
+    /** Asks for the highest refresh rate of the screen, as some phones use only 60 Hz for other apps. */
+    private fun useFastScreen() {
+        try {
+            @Suppress("DEPRECATION")
+            val screen = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) display else windowManager.defaultDisplay
+            val now = screen?.mode ?: return
+            val best = screen.supportedModes
+                .filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }
+                .maxByOrNull { it.refreshRate } ?: return
+            if (best.modeId != now.modeId) {
+                window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+            }
+        } catch (_: Exception) {
+            // The usual rate is fine too.
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -81,9 +104,9 @@ class MainActivity : FlutterActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.readora/saf").setMethodCallHandler { call, result ->
             val arguments = call.arguments as? Map<*, *>
             when (call.method) {
-                "materialize" -> runIo(result) {
-                    val uri = contentUri(arguments?.get("uri"))
-                    materialize(uri)
+                "materialize" -> {
+                    openingCancelled = false
+                    runIo(result) { materialize(contentUri(arguments?.get("uri"))) }
                 }
                 "release" -> runIo(result) {
                     val path = arguments?.get("path") as? String
@@ -91,6 +114,45 @@ class MainActivity : FlutterActivity() {
                     true
                 }
                 "fingerprint" -> runIo(result) { fingerprint(contentUri(arguments?.get("uri"))) }
+                "cancelOpening" -> {
+                    openingCancelled = true
+                    result.success(null)
+                }
+                "clearCopies" -> runIo(result) {
+                    File(cacheDir, STAGING_FOLDER).listFiles()?.forEach { file ->
+                        if (openCopies.none { file.path.startsWith(it) }) deleteQuietly(file)
+                    }
+                    true
+                }
+                "device" -> {
+                    val battery = getSystemService(BATTERY_SERVICE) as BatteryManager
+                    result.success(
+                        mapOf(
+                            "battery" to battery.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY),
+                            "charging" to battery.isCharging,
+                            "saver" to (getSystemService(POWER_SERVICE) as PowerManager).isPowerSaveMode,
+                            "free" to filesDir.usableSpace,
+                        ),
+                    )
+                }
+                "secureScreen" -> {
+                    if (arguments?.get("on") == true) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                    }
+                    result.success(null)
+                }
+                "openLink" -> {
+                    val link = Uri.parse(arguments?.get("uri") as? String ?: "")
+                    val opened = link.scheme in setOf("http", "https", "mailto") && try {
+                        startActivity(Intent(if (link.scheme == "mailto") Intent.ACTION_SENDTO else Intent.ACTION_VIEW, link))
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                    result.success(opened)
+                }
                 "keepScreenOn" -> {
                     if (arguments?.get("on") == true) {
                         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -525,6 +587,7 @@ class MainActivity : FlutterActivity() {
                         while (true) {
                             val count = input.read(buffer)
                             if (count < 0) break
+                            if (openingCancelled) throw IllegalStateException("Opening was cancelled.")
                             output.write(buffer, 0, count)
                         }
                     }

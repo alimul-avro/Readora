@@ -72,6 +72,9 @@ class AndroidDocuments {
       }) ??
       '';
 
+  /// Deletes the cached copies of documents that no tab uses.
+  Future<void> clearCopies() => _channel.invokeMethod<void>('clearCopies');
+
   /// Keeps the screen on while [on], until the app is closed.
   Future<void> keepScreenOn(bool on) =>
       _channel.invokeMethod<void>('keepScreenOn', {'on': on});

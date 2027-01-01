@@ -271,6 +271,9 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
   Directory? _home;
   String? _path;
   Timer? _timer;
+
+  /// Nothing goes online before this, so that an update never slows down the start.
+  Future<void>? readyToCheck;
   DateTime _tried = DateTime(0);
   static const _pause = Duration(minutes: 15);
   bool _started = false, _leaving = false;
@@ -320,6 +323,7 @@ class AppUpdater extends ChangeNotifier with WidgetsBindingObserver {
     }
     await _load();
     notifyListeners();
+    await readyToCheck?.timeout(const Duration(minutes: 2), onTimeout: () {});
     _timer = Timer(const Duration(seconds: _firstCheck), () {
       _round();
       // This costs nothing on most rounds: it compares two times.

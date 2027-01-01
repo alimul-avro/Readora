@@ -3,11 +3,13 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:window_manager/window_manager.dart';
@@ -28,6 +30,9 @@ import 'bookmarks/safe_copy.dart';
 import 'core/app_lock.dart';
 import 'core/app_lock_settings.dart';
 import 'core/app_version.dart';
+import 'core/preference_widgets.dart';
+import 'core/preferences.dart';
+import 'core/storage_info.dart';
 import 'core/services/app_updater.dart';
 import 'core/services/update_widgets.dart';
 import 'explorer/explorer_service.dart';
@@ -44,6 +49,7 @@ import 'markup/text_marks.dart';
 import 'navigation/reading_history.dart';
 import 'notifications/notification_capsule.dart';
 import 'notifications/notification_center.dart';
+import 'platform/device.dart';
 import 'platform/document_activation.dart';
 import 'platform/windows_print.dart';
 import 'reader/auto_scroll.dart';
@@ -73,9 +79,11 @@ import 'ui/brand_logo.dart';
 import 'ui/liquid_glass.dart';
 import 'workspace/document_session.dart';
 import 'workspace/tab_bar.dart';
+import 'workspace/work_journal.dart';
 import 'workspace/workspace_layout.dart';
 
 part 'reader/reader_tools.dart';
+part 'reader/screen/care.dart';
 part 'reader/screen/settings.dart';
 part 'reader/screen/documents.dart';
 part 'reader/screen/navigation.dart';
@@ -85,14 +93,16 @@ part 'reader/screen/marks.dart';
 part 'reader/screen/panels.dart';
 part 'reader/screen/view.dart';
 
-/// Ceiling for PDFium's decoded page-image cache. The pdfrx default is 100 MB,
-/// which is more than half of a normal Android heap once page buffers and the
-/// document itself are counted.
-const int _pageImageCacheBytes = 64 * 1024 * 1024;
+/// Done when the first page, or the library, can be seen.
+final Completer<void> _settled = Completer<void>();
+
+/// Runs since the app started.
+final Stopwatch _sinceStart = Stopwatch();
 
 void main(List<String> args) {
+  _sinceStart.start();
   final launch = DocumentActivationParser.parseWindowsArgs(args);
-  runApp(ProviderScope(child: ReadoraApp(initialLaunch: launch)));
+  runApp(ReadoraApp(initialLaunch: launch));
 }
 
 class ReadoraApp extends StatefulWidget {
@@ -113,11 +123,13 @@ class _ReadoraAppState extends State<ReadoraApp> {
     write: database.setSetting,
   );
   ThemeMode themeMode = ThemeMode.system;
+  Preferences get preferences => Preferences.instance;
 
   @override
   void initState() {
     super.initState();
     unawaited(lock.load());
+    AppUpdater.instance.readyToCheck = _settled.future;
     _loadTheme();
     if (_isFirstWindow) unawaited(_keepOldUpdateChoice());
   }
@@ -125,6 +137,10 @@ class _ReadoraAppState extends State<ReadoraApp> {
   Future<void> _loadTheme() async {
     try {
       final stored = await database.setting('theme');
+      preferences.attach(
+        await database.setting(Preferences.key),
+        database.setSetting,
+      );
       if (!mounted) return;
       setState(
         () => themeMode = switch (stored) {
@@ -175,12 +191,22 @@ class _ReadoraAppState extends State<ReadoraApp> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: preferences,
+    builder: (context, _) => _app(context),
+  );
+
+  Widget _app(BuildContext context) {
+    final palette = ReadoraPalette.fromName(preferences.palette);
     return MaterialApp(
       title: 'Readora',
       debugShowCheckedModeBanner: false,
-      theme: Brand.light(),
-      darkTheme: Brand.dark(),
+      theme: Brand.light(palette: palette, contrast: preferences.contrast),
+      darkTheme: Brand.dark(
+        palette: palette,
+        black: preferences.black,
+        contrast: preferences.contrast,
+      ),
       themeMode: themeMode,
       home: ReaderScreen(
         database: database,
@@ -192,7 +218,16 @@ class _ReadoraAppState extends State<ReadoraApp> {
       builder: (context, child) => UpdateGate(
         active: _isFirstWindow,
         beforeRestart: database.close,
-        child: AppLockGate(lock: lock, child: child ?? const SizedBox.shrink()),
+        child: AppLockGate(
+          lock: lock,
+          child: preferences.calm
+              ? MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(disableAnimations: true),
+                  child: child ?? const SizedBox.shrink(),
+                )
+              : child ?? const SizedBox.shrink(),
+        ),
       ),
     );
   }
@@ -223,6 +258,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   final controller = PdfViewerController();
   final scaffoldKey = GlobalKey<ScaffoldState>();
   ReaderDatabase get database => widget.database;
+  Preferences get _prefs => Preferences.instance;
   ReadingHistory history = ReadingHistory();
   WorkspaceLayout layout = const WorkspaceLayout(dock: PanelDock.hidden);
   List<Map<String, Object?>> libraryRows = const [];
@@ -232,6 +268,43 @@ class _ReaderScreenState extends State<ReaderScreen>
   bool _restoring = false;
   bool _openingViewer = false;
   bool _restoringTabs = false;
+
+  /// What is seen of the PDF.
+  final _pageKey = GlobalKey();
+
+  /// Nobody has looked at the app for a while, so the pages are out of the memory.
+  bool _asleep = false;
+  Timer? _sleepTimer;
+
+  /// The device has little memory, so fewer pages are kept for some time.
+  bool _memoryLow = false;
+  Timer? _memoryTimer;
+  int get _imageBytes => _prefs.effort.imageBytes() ~/ (_memoryLow ? 4 : 1);
+
+  /// The page at the top, and how far down that is on it. It stays there when the window changes.
+  ({int page, double down})? _place;
+  Size? _placeSize;
+
+  /// How often each file was written in another way than by adding to it, or left and saved.
+  final Map<String, int> _fileRevisions = {};
+  final Set<String> _staleFiles = {};
+
+  /// PDFs of other tabs that stay open in heavy mode, those used longest ago first.
+  final Map<String, ({VoidCallback release, DateTime used})> _keptDocuments =
+      {};
+  Timer? _keepTimer;
+
+  /// What was left to do when the PDF was last closed.
+  WorkJournal? _work;
+  Timer? _workTimer;
+  int _saves = 0;
+  final ValueNotifier<bool> _savedSign = ValueNotifier<bool>(false);
+  Timer? _savedSignTimer;
+  Timer? _inUseTimer;
+  bool _warnedOfSpace = false;
+  bool _lookingForChanges = false;
+  late Effort _lastEffort = _prefs.effort;
+  bool _contentHidden = false;
 
   /// The titles and the nesting of the bookmarks in the saved PDF, as the viewer reads them.
   List<Object?>? _savedShape;
@@ -381,6 +454,9 @@ class _ReaderScreenState extends State<ReaderScreen>
     _autoSaveFailed = false;
     _crop = null;
     _autoScrolling = false;
+    _workTimer?.cancel();
+    _work = null;
+    _saves = 0;
     _pendingOutlineSteps.clear();
     _bookmarkUndoStack.clear();
     _bookmarkRedoStack.clear();
@@ -414,6 +490,16 @@ class _ReaderScreenState extends State<ReaderScreen>
     _loadBookmarkAutoHideSettings();
     _loadBookmarkDragSetting();
     _loadReadora2Preferences();
+    _prefs.addListener(_onPreferences);
+    _listenToWindow();
+    unawaited(
+      WidgetsBinding.instance.waitUntilFirstFrameRasterized.then((_) {
+        if (_sinceStart.isRunning) {
+          _sinceStart.stop();
+          _prefs.addSpeed(kAppVersion, start: _sinceStart.elapsedMilliseconds);
+        }
+      }),
+    );
     unawaited(ImmersiveMode.resetSystemUi());
     unawaited(_initLibraryAndRestore());
   }
@@ -437,6 +523,15 @@ class _ReaderScreenState extends State<ReaderScreen>
     unawaited(_finishWindowClose());
   }
 
+  @override
+  void onWindowFocus() => unawaited(_lookForChanges());
+
+  @override
+  void didHaveMemoryPressure() {
+    _freeMemory();
+    super.didHaveMemoryPressure();
+  }
+
   late final PdfTextSearcher searcher = PdfTextSearcher(controller)
     ..addListener(_searchUpdated);
   final searchInput = TextEditingController();
@@ -450,8 +545,15 @@ class _ReaderScreenState extends State<ReaderScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // Time away from the page isn't reading.
-    if (state == AppLifecycleState.hidden) _pageWatch.stop();
-    if (state == AppLifecycleState.resumed) _pageWatch.start();
+    if (state == AppLifecycleState.hidden) {
+      _pageWatch.stop();
+      _rest();
+    }
+    if (state == AppLifecycleState.resumed) {
+      _pageWatch.start();
+      _wake();
+      unawaited(_lookForChanges());
+    }
     if (state == AppLifecycleState.inactive ||
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
@@ -460,6 +562,8 @@ class _ReaderScreenState extends State<ReaderScreen>
       unawaited(_persistState());
       _enqueueImmediateMarkupSave();
       unawaited(_persistLayout());
+      unawaited(_writeWork());
+      _keepPicture();
     }
   }
 
@@ -470,6 +574,19 @@ class _ReaderScreenState extends State<ReaderScreen>
     unawaited(_activationSub?.cancel());
     unawaited(_activationService.dispose());
     _stopReading();
+    _prefs.removeListener(_onPreferences);
+    for (final timer in [
+      _sleepTimer,
+      _memoryTimer,
+      _keepTimer,
+      _savedSignTimer,
+      _inUseTimer,
+    ]) {
+      timer?.cancel();
+    }
+    if (_workTimer?.isActive ?? false) unawaited(_writeWork());
+    _letGoOfDocuments();
+    _savedSign.dispose();
     _covers.dispose();
     _notifications.dispose();
     for (final session in _sessions) {
@@ -550,7 +667,7 @@ class _ReaderScreenState extends State<ReaderScreen>
               (!hasDocument || !panelVisible),
           onPopInvokedWithResult: _handleSystemBack,
           child: GlassScope(
-            mode: glassMode,
+            mode: _prefs.contrast ? GlassMode.solid : glassMode,
             child: Scaffold(
               key: scaffoldKey,
               backgroundColor: _canvasColor(context),
@@ -562,6 +679,12 @@ class _ReaderScreenState extends State<ReaderScreen>
                         ? _readerBody(context)
                         : _libraryBody(context),
                   ),
+                  if (readerOpen)
+                    Positioned(
+                      right: 14,
+                      bottom: safePadding.bottom + 10,
+                      child: IgnorePointer(child: _SavedSign(_savedSign)),
+                    ),
                   if (!cleanReading.active)
                     Positioned(
                       left: 16,
@@ -605,4 +728,41 @@ class _PanelBox {
   final double top;
   final double width;
   final double height;
+}
+
+/// Says for a moment that the changes are in the PDF.
+class _SavedSign extends StatelessWidget {
+  const _SavedSign(this.shown);
+
+  final ValueListenable<bool> shown;
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: shown,
+    builder: (context, shown, child) => AnimatedOpacity(
+      opacity: shown ? 1 : 0,
+      duration: MediaQuery.disableAnimationsOf(context)
+          ? Duration.zero
+          : GlassTokens.reveal,
+      child: shown ? child : const SizedBox.shrink(),
+    ),
+    child: GlassSurface(
+      tier: GlassTier.ambient,
+      borderRadius: 14,
+      elevation: 0,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            Icons.check_rounded,
+            size: 15,
+            color: Theme.of(context).colorScheme.primary,
+          ),
+          const SizedBox(width: 5),
+          const Text('Saved', style: TextStyle(fontSize: 12)),
+        ],
+      ),
+    ),
+  );
 }

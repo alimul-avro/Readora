@@ -19,6 +19,7 @@ extension _ScreenDocuments on _ReaderScreenState {
     // Do not auto-restore all tabs in a secondary explicit --new-window spawn.
     if (widget.initialLaunch?.newWindow == true) return;
     await _restoreWorkspaceTabsOrLastDocument();
+    if (!hasDocument && !_settled.isCompleted) _settled.complete();
   }
 
   Future<void> _handleActivatedDocuments(
@@ -112,10 +113,21 @@ extension _ScreenDocuments on _ReaderScreenState {
           if (uri.scheme == 'file' && !await File(uri.toFilePath()).exists()) {
             continue;
           }
-          await openFromLibrary(tab.documentId, silentNotice: true);
+          if (_workspaceMode == WorkspaceMode.tabs) {
+            // The others are opened when they are chosen.
+            _sessions.add(
+              DocumentSession(id: tab.documentId, name: tab.name)
+                ..asleep = true,
+            );
+          } else {
+            await openFromLibrary(tab.documentId, silentNotice: true);
+          }
           if (tab.isActive) {
             targetActiveIdx = _sessions.length - 1;
           }
+        }
+        if (_activeSessionIndex < 0 && _sessions.isNotEmpty) {
+          targetActiveIdx ??= _sessions.length - 1;
         }
         if (targetActiveIdx != null &&
             targetActiveIdx >= 0 &&
@@ -124,6 +136,7 @@ extension _ScreenDocuments on _ReaderScreenState {
           await _switchToTab(targetActiveIdx);
         }
         if (hasDocument) return;
+        _sessions.clear();
       }
     } catch (_) {
       // Fallback to single last-opened document below.
@@ -171,6 +184,8 @@ extension _ScreenDocuments on _ReaderScreenState {
     await _markupSaveQueue;
     await _persistMarkup();
     await _persistLayout();
+    await _writeWork();
+    await _keepPicture();
     try {
       await windowManager.destroy();
     } catch (_) {
@@ -329,6 +344,7 @@ extension _ScreenDocuments on _ReaderScreenState {
       ..bookmarkOverrides = Map<String, int>.of(_bookmarkOverrides)
       ..selectedBookmarkIds = Set<String>.of(_selectedBookmarkIds)
       ..cutBookmarkIds = List<String>.of(_cutBookmarkIds)
+      ..saves = _saves
       ..lastActiveAt = DateTime.now();
 
     active.pendingOutlineSteps
@@ -394,14 +410,20 @@ extension _ScreenDocuments on _ReaderScreenState {
         nextIndex == _activeSessionIndex) {
       return;
     }
+    final target = _sessions[nextIndex];
+    if (target.asleep) {
+      await openFromLibrary(target.id, silentNotice: true);
+      return;
+    }
     await _settleSaves();
+    _keepPicture();
+    await _writeWork();
     _saveTimer?.cancel();
     _snapshotCurrentIntoSession();
     await _persistState();
     await _markupSaveQueue;
     await _persistMarkup();
 
-    final target = _sessions[nextIndex];
     target.lastActiveAt = DateTime.now();
     searcher.resetTextSearch();
     searchInput.clear();
@@ -412,6 +434,12 @@ extension _ScreenDocuments on _ReaderScreenState {
 
     _update(() {
       _activeSessionIndex = nextIndex;
+      _workTimer?.cancel();
+      _work = null;
+      _saves = target.saves;
+      if (target.localPath case final path? when _staleFiles.remove(path)) {
+        _newFileRevision(path);
+      }
       documentId = target.id;
       name = target.name;
       localPath = target.localPath;
@@ -487,7 +515,16 @@ extension _ScreenDocuments on _ReaderScreenState {
   }
 
   Future<void> _closeTab(int index) async {
-    if (busy || index < 0 || index >= _sessions.length) return;
+    if (index < 0 || index >= _sessions.length) return;
+    if (_sessions[index].asleep) {
+      _update(() {
+        _sessions.removeAt(index).dispose();
+        if (index < _activeSessionIndex) _activeSessionIndex--;
+      });
+      await _persistOpenTabs();
+      return;
+    }
+    if (busy) return;
     if (index != _activeSessionIndex) {
       await _switchToTab(index);
     }
@@ -498,8 +535,11 @@ extension _ScreenDocuments on _ReaderScreenState {
     await _markupSaveQueue;
     await _persistMarkup();
 
+    _keepPicture();
+    await _writeWork();
     final removed = _sessions.removeAt(index);
     removed.dispose();
+    _letGoOfDocument(removed.id);
 
     if (_sessions.isEmpty) {
       _activeSessionIndex = -1;
@@ -511,6 +551,17 @@ extension _ScreenDocuments on _ReaderScreenState {
     final nextIdx = index.clamp(0, _sessions.length - 1);
     _activeSessionIndex = -1;
     await _switchToTab(nextIdx);
+    // A PDF that can't be opened any more leaves no empty tab in front.
+    if (_activeSessionIndex < 0 && mounted) {
+      _update(() {
+        for (final session in _sessions) {
+          session.dispose();
+        }
+        _sessions.clear();
+      });
+      await _clearReaderToLibrary();
+      await _persistOpenTabs();
+    }
   }
 
   Future<void> _closeOtherTabs(int keepIndex) async {
@@ -573,6 +624,8 @@ extension _ScreenDocuments on _ReaderScreenState {
     final openWatch = Stopwatch()..start();
     _covers.pause();
     await _settleSaves();
+    _keepPicture();
+    if (documentId != null) await _writeWork();
     _saveTimer?.cancel();
     if (_activeSession != null) {
       _snapshotCurrentIntoSession();
@@ -590,7 +643,7 @@ extension _ScreenDocuments on _ReaderScreenState {
     // Tab deduplication: if this exact document is already open in a tab,
     // activate that tab instead of creating a duplicate session.
     final existingIdx = _sessions.indexWhere((s) => s.id == id);
-    if (existingIdx >= 0) {
+    if (existingIdx >= 0 && !_sessions[existingIdx].asleep) {
       if (existingIdx != _activeSessionIndex) {
         await _switchToTab(existingIdx, force: true);
       }
@@ -618,15 +671,22 @@ extension _ScreenDocuments on _ReaderScreenState {
     StoredReaderState? restored;
     BookmarkTreeState? savedTreeState;
     var view = const DocumentView();
+    WorkJournal? work;
     final loadedShapes = <MarkupShape>[];
     final loadedOverrides = <String, int>{};
     try {
+      if (digest != null && !await database.knows(id)) {
+        await _findMoved(id, name, digest);
+      }
       await database.ensureDocument(id, name);
       await database.setMissing(id, false);
       restored = await database.loadState(id);
       savedTreeState = await _loadBookmarkTreeState(id);
       view = DocumentView.decode(
         await database.setting(DocumentView.settingKey(id)),
+      );
+      work = WorkJournal.decode(
+        await database.setting(WorkJournal.settingKey(id)),
       );
       final rawAnnotations = await database.loadAnnotations(id);
       for (final raw in rawAnnotations) {
@@ -684,13 +744,22 @@ extension _ScreenDocuments on _ReaderScreenState {
     session.markupController.loadShapes(loadedShapes);
     session.view = view;
     _openStopwatch = openWatch;
+    if (path != null) _newFileRevision(path);
 
     _update(() {
-      _sessions.add(session);
-      _activeSessionIndex = _sessions.length - 1;
+      if (existingIdx >= 0) {
+        _sessions[existingIdx].dispose();
+        _sessions[existingIdx] = session;
+        _activeSessionIndex = existingIdx;
+      } else {
+        _sessions.add(session);
+        _activeSessionIndex = _sessions.length - 1;
+      }
       bytes = data;
       _pendingDestinationEdits.clear();
       _clearPendingOutlineReorg();
+      _work = work;
+      _saves = work?.saves ?? 0;
       _bookmarkOverrides = loadedOverrides;
       sourceDigest = digest;
       sourceUri = uri;
@@ -725,6 +794,41 @@ extension _ScreenDocuments on _ReaderScreenState {
     await refreshLibrary();
     if (!silentNotice) {
       notice('Opened "$name".', kind: ReadoraNotificationKind.info);
+    }
+  }
+
+  /// A PDF is known by its size and its content, without the time and the place.
+  String _contentOf(String digest) {
+    final parts = digest.split('-');
+    return parts.length == 3 ? '${parts[0]}-${parts[2]}' : digest;
+  }
+
+  /// Gives a PDF that was moved or renamed its old entry with the place, the drawings and the rest.
+  Future<void> _findMoved(String id, String name, String digest) async {
+    for (final old in await database.withContent(_contentOf(digest))) {
+      final uri = Uri.tryParse(old);
+      if (uri == null || uri.scheme != 'file') continue;
+      if (await File(uri.toFilePath()).exists()) continue;
+      await database.relinkDocument(old, id, name);
+      notice('This PDF was moved. Your reading place came along.');
+      return;
+    }
+  }
+
+  Future<void> _rememberContent() async {
+    final id = documentId;
+    final path = localPath;
+    final digest = sourceDigest;
+    if (id == null || path == null || digest == null || count == 0) return;
+    try {
+      await database.rememberContent(
+        id,
+        pages: count,
+        size: await File(path).length(),
+        content: _contentOf(digest),
+      );
+    } catch (_) {
+      // The library then shows a little less.
     }
   }
 
@@ -906,7 +1010,10 @@ extension _ScreenDocuments on _ReaderScreenState {
         ],
       ),
     );
-    if (choice == 'discard') return true;
+    if (choice == 'discard') {
+      await _dropWork();
+      return true;
+    }
     if (choice == 'save') return _savePendingChanges();
     return false;
   }
@@ -1056,13 +1163,32 @@ extension _ScreenDocuments on _ReaderScreenState {
             Text(
               locked
                   ? 'This PDF opens with its password.'
-                  : 'This PDF could not be opened.\n$error',
+                  : _whyNotOpened(error),
               textAlign: TextAlign.center,
             ),
             const SizedBox(height: 12),
-            FilledButton(
-              onPressed: () => _update(() => revision++),
-              child: Text(locked ? 'Enter password' : 'Try again'),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              alignment: WrapAlignment.center,
+              children: [
+                TextButton(
+                  onPressed: () => unawaited(closeDocument()),
+                  child: const Text('Close'),
+                ),
+                if (!locked && localPath != null)
+                  TextButton(
+                    onPressed: () => unawaited(_repair()),
+                    child: const Text('Repair a copy…'),
+                  ),
+                FilledButton(
+                  onPressed: () => _update(() {
+                    _newFileRevision(localPath ?? '');
+                    revision++;
+                  }),
+                  child: Text(locked ? 'Enter password' : 'Try again'),
+                ),
+              ],
             ),
           ],
         ),

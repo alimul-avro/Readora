@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../ui/liquid_glass.dart';
@@ -383,6 +384,57 @@ class ReadingFilterDialog extends StatelessWidget {
           child: const Text('Done'),
         ),
       ],
+    );
+  }
+}
+
+/// Draws its child through [filter]. The child stays as it is when the filter changes, so no page
+/// is drawn again.
+class FilterLayer extends SingleChildRenderObjectWidget {
+  const FilterLayer({super.key, this.filter, super.child});
+
+  final ColorFilter? filter;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderFilterLayer(filter);
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    // ignore: library_private_types_in_public_api
+    _RenderFilterLayer renderObject,
+  ) => renderObject.filter = filter;
+}
+
+class _RenderFilterLayer extends RenderProxyBox {
+  _RenderFilterLayer(this._filter);
+
+  ColorFilter? _filter;
+  set filter(ColorFilter? value) {
+    if (value == _filter) return;
+    final changes = (value == null) != (_filter == null);
+    _filter = value;
+    if (changes) markNeedsCompositingBitsUpdate();
+    markNeedsPaint();
+  }
+
+  @override
+  bool get alwaysNeedsCompositing => child != null && _filter != null;
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    final filter = _filter;
+    if (filter == null) {
+      layer = null;
+      super.paint(context, offset);
+      return;
+    }
+    layer = context.pushColorFilter(
+      offset,
+      filter,
+      super.paint,
+      oldLayer: layer as ColorFilterLayer?,
     );
   }
 }

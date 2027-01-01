@@ -34,15 +34,23 @@ class _AutoScrollBarState extends State<AutoScrollBar>
   Duration _stuck = Duration.zero;
   bool _paused = false;
 
+  /// The way that is too short to show yet.
+  double _rest = 0;
+
   void _scroll(Duration now) {
     final passed = now - _last;
     _last = now;
     if (_paused || !widget.controller.isReady) return;
     final seconds = (passed.inMicroseconds / 1e6).clamp(0.0, .1);
+    // A move of less than a pixel of the screen would draw everything again for nothing.
+    final pixel = 1 / MediaQuery.devicePixelRatioOf(context);
+    _rest += widget.speed * seconds;
+    if (_rest < pixel) return;
+    final step = (_rest / pixel).floorToDouble() * pixel;
+    _rest -= step;
     final before = widget.controller.value;
     final top = before.storage[13];
-    widget.controller.value = before.clone()
-      ..storage[13] = top - widget.speed * seconds;
+    widget.controller.value = before.clone()..storage[13] = top - step;
     // At the end of the document nothing moves any more.
     if ((widget.controller.value.storage[13] - top).abs() > .001) {
       _stuck = Duration.zero;

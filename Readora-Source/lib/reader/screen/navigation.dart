@@ -30,6 +30,7 @@ extension _ScreenNavigation on _ReaderScreenState {
     if (controller.isReady) {
       final nextZoom = (controller.currentZoom * 100).round().clamp(10, 1000);
       _zoomPercent = nextZoom;
+      _rememberPlace();
     }
     if (_restoring ||
         _openingViewer ||
@@ -194,7 +195,7 @@ extension _ScreenNavigation on _ReaderScreenState {
     await controller.goToPosition(
       documentOffset: Offset(shown.left, shown.top + (forward ? step : -step)),
       zoom: controller.currentZoom,
-      duration: const Duration(milliseconds: 120),
+      duration: _calmly(const Duration(milliseconds: 120)),
     );
   }
 
@@ -216,7 +217,10 @@ extension _ScreenNavigation on _ReaderScreenState {
     if (_viewLocked) {
       await _goToPageLocked(target);
     } else {
-      await controller.goToPage(pageNumber: target);
+      await controller.goToPage(
+        pageNumber: target,
+        duration: _calmly(const Duration(milliseconds: 200)),
+      );
       await _applyCrop(target);
     }
     final nextPage = controller.pageNumber ?? target;

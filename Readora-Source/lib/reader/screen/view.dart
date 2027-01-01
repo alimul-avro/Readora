@@ -3,9 +3,7 @@ part of '../../main.dart';
 /// What the reader and the library look like, and the keys.
 extension _ScreenView on _ReaderScreenState {
   Color _canvasColor(BuildContext context) =>
-      Theme.of(context).brightness == Brightness.dark
-      ? Brand.darkBackground
-      : Brand.lightBackground;
+      Theme.of(context).scaffoldBackgroundColor;
 
   Widget _buildViewer(BuildContext context) {
     if (_restoringTabs || _viewerClosed) {
@@ -21,7 +19,9 @@ extension _ScreenView on _ReaderScreenState {
       markupController.active,
       markupController.isDrawingToolActive,
       _canvasColor(context),
-      _readingFilters,
+      _imageBytes,
+      _prefs.effort,
+      _asleep,
       _crop != null,
       _twoPages,
       _viewLocked,
@@ -30,19 +30,19 @@ extension _ScreenView on _ReaderScreenState {
       _viewerFor = builtFor;
       _viewer = _createViewer(context);
     }
-    return _viewer!;
+    return FilterLayer(
+      filter: _readingFilters.buildColorFilter(),
+      child: _viewer,
+    );
   }
 
   Widget _createViewer(BuildContext context) {
-    final viewer = RepaintBoundary(
+    final effort = _prefs.effort;
+    return RepaintBoundary(
+      key: _pageKey,
       child: PdfViewer(
         localPath != null
-            ? PdfDocumentRefFile(
-                localPath!,
-                passwordProvider: _passwordProvider(),
-                // A saved PDF has to be read again, also while the old viewer still has it.
-                key: PdfDocumentRefKey(localPath!, [revision]),
-              )
+            ? _fileRef(localPath!)
             : PdfDocumentRefData(
                 bytes!,
                 sourceName: '$name-$revision',
@@ -71,11 +71,22 @@ extension _ScreenView on _ReaderScreenState {
           panEnabled: !markupController.isDrawingToolActive,
           scaleEnabled: !markupController.isDrawingToolActive && !_viewLocked,
           limitRenderingCache: true,
-          maxImageBytesCachedOnMemory: _pageImageCacheBytes,
+          maxImageBytesCachedOnMemory: _imageBytes,
+          isVisible: !_asleep,
+          verticalCacheExtent: effort.screensAhead,
+          behaviorControlParams: PdfViewerBehaviorControlParams(
+            partialImageLoadingDelay: effort.settle,
+          ),
+          onViewSizeChanged: _keepPlace,
+          loadingBannerBuilder: _loadingPage,
           linkHandlerParams: PdfLinkHandlerParams(
             onLinkTap: (link) {
               if (!controller.isReady) return;
               final dest = link.dest;
+              if (link.url case final url? when dest == null) {
+                unawaited(_openLink(url));
+                return;
+              }
               if (dest != null) {
                 final targetPage = dest.pageNumber;
                 final currentPage = controller.pageNumber ?? page;
@@ -142,39 +153,18 @@ extension _ScreenView on _ReaderScreenState {
             if (!mounted || document != controller.document) {
               return;
             }
+            // First the page, then the bookmarks and the marks.
+            final elapsed = _openStopwatch?.elapsedMilliseconds;
+            _openStopwatch?.stop();
+            _openStopwatch = null;
+            if (elapsed != null) _prefs.addSpeed(kAppVersion, open: elapsed);
             try {
-              final loaded = await document.loadOutline();
-              if (!mounted || document != controller.document) {
-                return;
-              }
-              final elapsed = _openStopwatch?.elapsedMilliseconds ?? 0;
-              _openStopwatch?.stop();
-              _openStopwatch = null;
               _update(() {
                 count = controller.pageCount;
-                _lastOpenDurationMs = elapsed;
+                _lastOpenDurationMs = elapsed ?? _lastOpenDurationMs;
                 _activeSession?.count = controller.pageCount;
-                _activeSession?.openDurationMs = elapsed;
-                _savedShape = outlineShape(loaded);
-                // After a tab change the ids stay, so that undo does too.
-                if (_savedTree == null || !sameBookmarks(_savedTree!, loaded)) {
-                  _savedTree = _buildBookmarkTree(loaded);
-                  _bookmarkUndoStack.clear();
-                  _bookmarkRedoStack.clear();
-                  if (_pendingOutlineSteps.isEmpty) {
-                    outline = loaded;
-                    _bookmarkTree = _savedTree!;
-                  }
-                }
+                _activeSession?.openDurationMs = _lastOpenDurationMs;
               });
-              unawaited(_loadMarks());
-              if (documentId case final id? when _password.isEmpty) {
-                unawaited(_covers.make(id, document).catchError((Object _) {}));
-              }
-              _pageWatch
-                ..reset()
-                ..start();
-              _scheduleAutoSave();
               final restore = _pendingRestore;
               _pendingRestore = null;
               if (restore != null) {
@@ -183,6 +173,33 @@ extension _ScreenView on _ReaderScreenState {
             } finally {
               _openingViewer = false;
             }
+            _keepDocuments();
+            _pageWatch
+              ..reset()
+              ..start();
+            final loaded = await document.loadOutline();
+            if (!mounted || document != controller.document) return;
+            _update(() {
+              _savedShape = outlineShape(loaded);
+              // After a tab change the ids stay, so that undo does too.
+              if (_savedTree == null || !sameBookmarks(_savedTree!, loaded)) {
+                _savedTree = _buildBookmarkTree(loaded);
+                _bookmarkUndoStack.clear();
+                _bookmarkRedoStack.clear();
+                if (_pendingOutlineSteps.isEmpty) {
+                  outline = loaded;
+                  _bookmarkTree = _savedTree!;
+                }
+              }
+              _takeUpWork(loaded);
+            });
+            unawaited(_loadMarks());
+            if (documentId case final id? when _password.isEmpty) {
+              unawaited(_covers.make(id, document).catchError((Object _) {}));
+            }
+            _scheduleAutoSave();
+            unawaited(_rememberContent());
+            if (!_settled.isCompleted) _settled.complete();
             await _persistState();
           },
           onPageChanged: (value) {
@@ -197,10 +214,6 @@ extension _ScreenView on _ReaderScreenState {
         ),
       ),
     );
-
-    final colorFilter = _readingFilters.buildColorFilter();
-    if (colorFilter == null) return viewer;
-    return ColorFiltered(colorFilter: colorFilter, child: viewer);
   }
 
   Widget _searchOverlay(BuildContext context) {

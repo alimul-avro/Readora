@@ -99,6 +99,12 @@ class DocumentSession {
   int? fileSizeBytes;
   int openDurationMs;
 
+  /// A tab from last time that wasn't chosen yet, so its PDF isn't opened.
+  bool asleep = false;
+
+  /// How often the PDF was saved, see WorkJournal.
+  int saves = 0;
+
   final PdfViewerController controller;
   late final PdfTextSearcher searcher;
   final ReadingHistory history;

@@ -2,6 +2,8 @@ import 'dart:ui' show ImageFilter;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'brand.dart';
+
 /// How much backdrop sampling floating Liquid Glass surfaces perform.
 ///
 /// [GlassMode.solid] removes every [BackdropFilter] while keeping the same
@@ -76,7 +78,32 @@ class GlassColors {
   final Color solid;
   final double sigma;
 
+  /// The glass in the colors of the chosen theme.
   factory GlassColors.of(
+    BuildContext context, {
+    GlassTier tier = GlassTier.frosted,
+  }) {
+    final glass = GlassColors._blue(context, tier: tier);
+    final scheme = Theme.of(context).colorScheme;
+    final dark = scheme.brightness == Brightness.dark;
+    final base = dark ? Brand.darkSurface : Brand.lightSurface;
+    if (scheme.surface == base) return glass;
+    Color tint(Color color, Color to) => to.withValues(alpha: color.a);
+    return GlassColors(
+      fillTop: tint(glass.fillTop, scheme.surfaceContainerHighest),
+      fillBottom: tint(glass.fillBottom, scheme.surface),
+      rimTop: glass.rimTop,
+      rimBottom: dark ? glass.rimBottom : tint(glass.rimBottom, scheme.outline),
+      specularSheen: glass.specularSheen,
+      shadow: glass.shadow,
+      hover: glass.hover,
+      pillFill: glass.pillFill,
+      solid: Color.lerp(scheme.surface, scheme.surfaceContainerHighest, .5)!,
+      sigma: glass.sigma,
+    );
+  }
+
+  factory GlassColors._blue(
     BuildContext context, {
     GlassTier tier = GlassTier.frosted,
   }) {

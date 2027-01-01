@@ -2,6 +2,10 @@
 
 #include <shellapi.h>
 
+#include <flutter/method_result_functions.h>
+
+#include <memory>
+
 #include <optional>
 #include <sstream>
 
@@ -58,6 +62,10 @@ void FlutterWindow::SetupActivationChannel() {
           flutter_controller_->engine()->messenger(),
           "app.readora/activation",
           &flutter::StandardMethodCodec::GetInstance());
+  window_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(), "app.readora/window",
+          &flutter::StandardMethodCodec::GetInstance());
 
   activation_channel_->SetMethodCallHandler(
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
@@ -93,11 +101,37 @@ void FlutterWindow::DeliverActivatedPaths(
       std::make_unique<flutter::EncodableValue>(list));
 }
 
+void FlutterWindow::SaveBeforeShutdown() {
+  if (!window_channel_ || !dart_ready_) return;
+  ::ShutdownBlockReasonCreate(GetHandle(), L"Saving your PDF");
+  // The answer can come after this function has given up.
+  auto done = std::make_shared<bool>(false);
+  const auto finish = [done]() { *done = true; };
+  window_channel_->InvokeMethod(
+      "saveNow", nullptr,
+      std::make_unique<flutter::MethodResultFunctions<flutter::EncodableValue>>(
+          [finish](const flutter::EncodableValue*) { finish(); },
+          [finish](const std::string&, const std::string&,
+                   const flutter::EncodableValue*) { finish(); },
+          finish));
+  const ULONGLONG end = ::GetTickCount64() + 4500;
+  while (!*done && ::GetTickCount64() < end) {
+    ::MsgWaitForMultipleObjects(0, nullptr, FALSE, 50, QS_ALLINPUT);
+    MSG message;
+    while (!*done && ::PeekMessage(&message, nullptr, 0, 0, PM_REMOVE)) {
+      ::TranslateMessage(&message);
+      ::DispatchMessage(&message);
+    }
+  }
+  ::ShutdownBlockReasonDestroy(GetHandle());
+}
+
 void FlutterWindow::OnDestroy() {
   if (is_primary_ && GetHandle()) {
     ::RemovePropW(GetHandle(), kReadoraPrimaryWindowProp);
   }
   activation_channel_.reset();
+  window_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -133,6 +167,14 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
       DeliverActivatedPaths(paths);
       return TRUE;
     }
+  }
+
+  if (message == WM_QUERYENDSESSION) {
+    return TRUE;
+  }
+  if (message == WM_ENDSESSION) {
+    if (wparam) SaveBeforeShutdown();
+    return 0;
   }
 
   if (message == WM_DROPFILES) {

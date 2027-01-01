@@ -1,5 +1,6 @@
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:pdf_document/pdf_document.dart';
 
@@ -341,3 +342,51 @@ Future<({int before, int after})> shrinkPdf(
   }
   return (before: result.bytesBefore, after: result.bytesAfter);
 });
+
+/// Writes the PDF at [source] to [target] without the old parts that earlier saves left in it.
+/// Everything that is seen stays exactly as it is.
+Future<({int before, int after})> tidyPdf(String source, String target) =>
+    Isolate.run(() => tidyPdfSync(source, target));
+
+({int before, int after}) tidyPdfSync(String source, String target) =>
+    withFileBytes(source, (bytes) {
+      final document = openChangeable(bytes);
+      final result = _rewritten(document);
+      if (!sameOutlineSnapshot(
+        outlineSnapshot(document),
+        outlineSnapshot(PdfDocument.open(result)),
+      )) {
+        throw StateError('The tidy PDF could not be verified.');
+      }
+      File(target).writeAsBytesSync(result, flush: true);
+      return (before: bytes.length, after: result.length);
+    });
+
+/// Writes what can be read of the damaged PDF at [source] to [target]. Returns the number of
+/// pages.
+Future<int> repairPdf(String source, String target) =>
+    Isolate.run(() => repairPdfSync(source, target));
+
+int repairPdfSync(String source, String target) =>
+    withFileBytes(source, (bytes) {
+      final PdfDocument document;
+      try {
+        document = PdfDocument.open(bytes);
+        if (document.pageCount == 0) throw StateError('No pages.');
+      } catch (_) {
+        throw StateError('Too much of this PDF is missing to repair it.');
+      }
+      File(target).writeAsBytesSync(_rewritten(document), flush: true);
+      return document.pageCount;
+    });
+
+Uint8List _rewritten(PdfDocument document) {
+  final bytes = PdfCompressor.optimize(
+    document,
+    options: const PdfCompressionOptions(targetDpi: null),
+  ).bytes;
+  if (PdfDocument.open(bytes).pageCount != document.pageCount) {
+    throw StateError('The new PDF could not be verified.');
+  }
+  return bytes;
+}
