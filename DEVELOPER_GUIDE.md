@@ -241,4 +241,4 @@ Never commit or package `android/key.properties` or private `.jks`/`.keystore` f
 - **Custom shortcut remapping UI**: `ReaderShortcuts.defaults` is structured for runtime overrides, but a user-facing keybinding editor dialog is not yet built.
 - **Freehand / text-box annotations**: Currently supports lightweight rectangle, circle/ellipse, and straight line tools by design; freehand ink or sticky notes can be added as additional `MarkupTool` variants.
 - **Move/resize existing shapes**: Existing shapes can be selected, deleted, undone, and redone; dragging handles to resize already-placed shapes can be added to `MarkupPageOverlay` in a future iteration.
-- **Encrypted/signed PDFs**: Neither outline editing nor markup PDF export modifies encrypted or digitally signed PDFs (local SQLite markup overlays still work for viewing).
+- **Locked/signed PDFs**: Neither outline editing nor markup PDF export modifies digitally signed PDFs or ones whose author forbids changes (local SQLite markup overlays still work for viewing).

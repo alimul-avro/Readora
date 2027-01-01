@@ -3,6 +3,8 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:pdf_cos/pdf_cos.dart'
+    show CosDictionary, CosInteger, CosPasswordException;
 import 'package:pdf_document/pdf_document.dart';
 
 import 'mapped_file.dart';
@@ -31,11 +33,24 @@ class PdfTail {
   final OutlineSnapshot outline;
 }
 
-PdfDocument _openEditable(Uint8List bytes) {
+/// Opens a PDF that may be changed. One with a password only opens with it.
+PdfDocument openChangeable(Uint8List bytes, [String password = '']) {
   if (bytes.isEmpty) throw ArgumentError('The document contains no data.');
-  final document = PdfDocument.open(bytes);
+  final PdfDocument document;
+  try {
+    document = PdfDocument.open(bytes, password: password);
+  } on CosPasswordException {
+    throw UnsupportedError('This PDF needs its password.');
+  }
   if (document.cos.isEncrypted) {
-    throw UnsupportedError('Encrypted PDFs cannot be changed.');
+    // Without a password, the author locked it against changes.
+    final encrypt = document.cos.resolve(document.cos.trailer['Encrypt']);
+    final allowed = encrypt is CosDictionary
+        ? document.cos.resolve(encrypt['P'])
+        : null;
+    if (password.isEmpty || allowed is! CosInteger || allowed.value & 8 == 0) {
+      throw UnsupportedError('The author of this PDF does not allow changes.');
+    }
   }
   if (PdfSignature.of(document).isNotEmpty) {
     throw UnsupportedError('Signed PDFs cannot be changed.');
@@ -45,8 +60,12 @@ PdfDocument _openEditable(Uint8List bytes) {
 }
 
 /// Pure: changes nothing and keeps no reference to [bytes].
-PdfTail buildPdfTail(Uint8List bytes, List<PdfChange> changes) {
-  final document = _openEditable(bytes);
+PdfTail buildPdfTail(
+  Uint8List bytes,
+  List<PdfChange> changes, {
+  String password = '',
+}) {
+  final document = openChangeable(bytes, password);
   final pageCount = document.pageCount;
   final outline = outlineSnapshot(document);
   final editor = PdfEditor(document);
@@ -62,7 +81,7 @@ PdfTail buildPdfTail(Uint8List bytes, List<PdfChange> changes) {
 }
 
 /// Throws when [bytes] aren't the PDF that [tail] was made for, with the tail at its end.
-void verifyPdfTail(Uint8List bytes, PdfTail tail) {
+void verifyPdfTail(Uint8List bytes, PdfTail tail, {String password = ''}) {
   if (bytes.length != tail.length + tail.bytes.length) {
     throw StateError('The saved PDF has a wrong size.');
   }
@@ -71,7 +90,7 @@ void verifyPdfTail(Uint8List bytes, PdfTail tail) {
       throw StateError('The saved PDF could not be read back.');
     }
   }
-  final saved = PdfDocument.open(bytes);
+  final saved = PdfDocument.open(bytes, password: password);
   if (saved.pageCount != tail.pageCount) {
     throw StateError('The page count changed.');
   }
@@ -109,7 +128,12 @@ void _expectUnchanged(String path, String expected) {
   }
 }
 
-void _append(String path, PdfTail tail, void Function(String path)? onWritten) {
+void _append(
+  String path,
+  PdfTail tail,
+  String password, [
+  void Function(String path)? onWritten,
+]) {
   final raf = File(path).openSync(mode: FileMode.append);
   var written = false;
   try {
@@ -120,7 +144,10 @@ void _append(String path, PdfTail tail, void Function(String path)? onWritten) {
     raf.writeFromSync(tail.bytes);
     raf.flushSync();
     onWritten?.call(path);
-    withFileBytes(path, (bytes) => verifyPdfTail(bytes, tail));
+    withFileBytes(
+      path,
+      (bytes) => verifyPdfTail(bytes, tail, password: password),
+    );
   } catch (_) {
     if (written) {
       raf.truncateSync(tail.length);
@@ -138,46 +165,61 @@ String appendToPdfSync(
   String path,
   String expected,
   List<PdfChange> changes, {
+  String password = '',
   void Function(String path)? onWritten,
 }) {
   _expectUnchanged(path, expected);
-  final tail = withFileBytes(path, (bytes) => buildPdfTail(bytes, changes));
+  final tail = withFileBytes(
+    path,
+    (bytes) => buildPdfTail(bytes, changes, password: password),
+  );
   _expectUnchanged(path, expected);
-  _append(path, tail, onWritten);
+  _append(path, tail, password, onWritten);
   return fingerprintSync(path);
 }
 
 Future<String> appendToPdf(
   String path,
   String expected,
-  List<PdfChange> changes,
-) => Isolate.run(() => appendToPdfSync(path, expected, changes));
+  List<PdfChange> changes, {
+  String password = '',
+}) => Isolate.run(
+  () => appendToPdfSync(path, expected, changes, password: password),
+);
 
 /// Writes the PDF at [source] with [changes] to the new file [target]. [source] stays as it is.
-void copyPdfSync(String source, String target, List<PdfChange> changes) {
-  final tail = withFileBytes(source, (bytes) => buildPdfTail(bytes, changes));
+void copyPdfSync(
+  String source,
+  String target,
+  List<PdfChange> changes, {
+  String password = '',
+}) {
+  final tail = withFileBytes(
+    source,
+    (bytes) => buildPdfTail(bytes, changes, password: password),
+  );
   File(source).copySync(target);
-  _append(target, tail, null);
+  _append(target, tail, password);
 }
 
-Future<void> copyPdf(String source, String target, List<PdfChange> changes) =>
-    Isolate.run(() => copyPdfSync(source, target, changes));
+Future<void> copyPdf(
+  String source,
+  String target,
+  List<PdfChange> changes, {
+  String password = '',
+}) =>
+    Isolate.run(() => copyPdfSync(source, target, changes, password: password));
 
-/// The bytes to add to the PDF at [path], for a place that only the system can write to.
-Future<PdfTail> pdfTailOf(String path, List<PdfChange> changes) => Isolate.run(
-  () => withFileBytes(path, (bytes) => buildPdfTail(bytes, changes)),
-);
-
-Future<void> verifySavedPdf(String path, PdfTail tail) => Isolate.run(
-  () => withFileBytes(path, (bytes) => verifyPdfTail(bytes, tail)),
-);
-
-/// Throws when the PDF can't be edited: encrypted, signed, or with bookmarks that two readers
-/// understand differently.
-Future<void> checkEditable(String path, List<Object?> shape) => Isolate.run(
+/// Throws when the PDF can't be edited: locked, signed, or with bookmarks that two readers
+/// understand differently. Without [shape], the bookmarks don't matter.
+Future<void> checkEditable(
+  String path, {
+  List<Object?>? shape,
+  String password = '',
+}) => Isolate.run(
   () => withFileBytes(path, (bytes) {
-    final document = _openEditable(bytes);
-    if (!sameOutlineShape(outlineSnapshot(document), shape)) {
+    final document = openChangeable(bytes, password);
+    if (shape != null && !sameOutlineShape(outlineSnapshot(document), shape)) {
       throw StateError(
         'This PDF outline cannot be edited safely because its readers disagree.',
       );

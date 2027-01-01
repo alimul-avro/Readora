@@ -150,6 +150,8 @@ flutter test integration_test -d windows
 ## H. Known Limitations
 
 - **Upstream Android plugin pin**: `pubspec.yaml` pins `path_provider_android: 2.2.23` to avoid the retracted `jni` 1.2.0 startup crash in `2.3.x`.
-- **Encrypted / signed PDFs**: `OutlineWriter` intentionally refuses mutating encrypted or digitally signed PDFs to avoid breaking cryptographic signatures.
+- **Signed PDFs** are refused, so signatures stay valid. **PDFs with a password** can be changed once they were opened with it (`openChangeable` in `lib/bookmarks/pdf_append.dart`); ones that open without a password but are locked by their author are refused.
+- **Passwords**: `lib/bookmarks/pdf_password.dart` writes the whole PDF again with AES-256 (V5, R6) or without encryption, and compares every object. Passwords are kept in memory only.
+- **Highlights and notes**: `lib/markup/text_marks.dart`, as PDF annotations. **Undo after a save**: `lib/bookmarks/outline_diff.dart` finds the steps from the saved bookmarks to the wanted ones.
 - **Android read-only document providers**: Some Android cloud/download providers grant read-only `content://` URIs; when detected, Readora preserves all pending edits and prompts **Save As / Save a Copy**.
 - **Large PDF metadata inspection**: `inspectPdfInfoInIsolate` skips full `/Info` parsing above 24 MB to avoid RAM allocations, displaying filesystem size, page count, and PDF header version instead.

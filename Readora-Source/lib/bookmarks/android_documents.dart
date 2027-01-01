@@ -65,6 +65,21 @@ class AndroidDocuments {
     );
   }
 
+  /// What [materialize] returns as the digest, of the document as it is now.
+  Future<String> fingerprint(Uri uri) async =>
+      await _channel.invokeMethod<String>('fingerprint', {
+        'uri': uri.toString(),
+      }) ??
+      '';
+
+  /// Keeps the screen on while [on], until the app is closed.
+  Future<void> keepScreenOn(bool on) =>
+      _channel.invokeMethod<void>('keepScreenOn', {'on': on});
+
+  /// Opens the print dialog of Android for the cached PDF at [path].
+  Future<void> printPdf(String path, String name) =>
+      _channel.invokeMethod<void>('print', {'path': path, 'name': name});
+
   /// Checks whether the SAF provider allows in-place writes to [uri].
   Future<bool> canWrite(Uri uri) async {
     try {

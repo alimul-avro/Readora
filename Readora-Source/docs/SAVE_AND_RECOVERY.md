@@ -10,7 +10,11 @@ A PDF may be changed by adding to its end: the new objects replace the old ones 
 2. **Save As… (`Ctrl+Shift+S`)** — `saveWindowsAs()` / `saveAndroidAs()`: writes a new file with the changes, leaves the original as it was and switches to the new file.
 3. **Save Copy** — `saveCopy()` / `saveAndroidCopy()`: the same, and stays with the original.
 
-Encrypted and signed PDFs are refused, and so are PDFs whose bookmarks PDFium and `pdf_document` read differently (`checkEditable`).
+With **Save changes automatically** on, which is the default, this happens in the background about a second after a change, and before the PDF is closed. Highlights, underlines and notes are saved the same way.
+
+Setting, changing or removing a password is the one action that writes the whole PDF again. The new file is written beside the old one, every object is compared, and only then does it take the old one's place. On Android the document is written over; if that fails, its old content is written back.
+
+Signed PDFs and PDFs whose author forbids changes are refused, and so are PDFs whose bookmarks PDFium and `pdf_document` read differently (`checkEditable`).
 
 ## Pending Changes
 

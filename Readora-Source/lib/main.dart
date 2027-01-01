@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
@@ -14,8 +15,12 @@ import 'package:window_manager/window_manager.dart';
 import 'bookmarks/android_documents.dart';
 import 'bookmarks/bookmark_destinations.dart';
 import 'bookmarks/bookmark_move_engine.dart';
+import 'bookmarks/bookmark_text.dart';
+import 'bookmarks/heading_finder.dart';
 import 'bookmarks/outline_change.dart';
+import 'bookmarks/outline_diff.dart';
 import 'bookmarks/pdf_append.dart';
+import 'bookmarks/pdf_password.dart';
 import 'bookmarks/safe_copy.dart';
 import 'core/app_version.dart';
 import 'core/services/app_updater.dart';
@@ -28,14 +33,19 @@ import 'markup/markup_exporter.dart';
 import 'markup/markup_models.dart';
 import 'markup/markup_overlay.dart';
 import 'markup/markup_painter.dart';
+import 'markup/text_marks.dart';
 import 'navigation/reading_history.dart';
 import 'notifications/notification_capsule.dart';
 import 'notifications/notification_center.dart';
 import 'platform/document_activation.dart';
+import 'platform/windows_print.dart';
+import 'reader/auto_scroll.dart';
 import 'reader/bookmark_panel.dart';
 import 'reader/bookmark_tree_state.dart';
+import 'reader/crop_margins.dart';
 import 'reader/document_info_dialog.dart';
 import 'reader/immersive.dart';
+import 'reader/page_thumbnails.dart';
 import 'reader/reader_chrome_state.dart';
 import 'reader/reader_shortcuts.dart';
 import 'reader/reading_filters.dart';
@@ -192,6 +202,33 @@ class _ReaderScreenState extends State<ReaderScreen>
   /// The titles and the nesting of the bookmarks in the saved PDF, as the viewer reads them.
   List<Object?>? _savedShape;
 
+  /// The bookmarks in the PDF, with the ids of those on screen. Null until they are loaded.
+  List<BookmarkNode>? _savedTree;
+
+  /// Highlights, underlines and notes, and those that the next save removes from the PDF.
+  List<TextMark> _marks = [];
+  List<TextMark> _removedMarks = [];
+
+  /// Changes go into the PDF by themselves, unless that is switched off or failed for this PDF.
+  bool _autoSave = true;
+  bool _autoSaveFailed = false;
+  Timer? _autoSaveTimer;
+  Future<bool>? _saving;
+
+  /// Passwords of PDFs that are open or were open. Only in memory.
+  final Map<String, String> _passwords = <String, String>{};
+  String get _password => _passwords[documentId ?? name] ?? '';
+
+  /// The viewer is gone for a moment, so that Windows lets the PDF be replaced.
+  bool _viewerClosed = false;
+
+  /// What part of the pages is shown, while margins are cropped.
+  ContentWidth? _crop;
+  bool _autoScrolling = false;
+  double _autoScrollSpeed = AutoScrollBar.defaultSpeed;
+  bool _keepScreenOn = false;
+  bool _screenKeptOn = false;
+
   /// The viewer as built last, and what it was built for. While that stays the same, a rebuild of
   /// the screen leaves the PDF alone.
   Widget? _viewer;
@@ -256,11 +293,34 @@ class _ReaderScreenState extends State<ReaderScreen>
       ? _sessions[_activeSessionIndex]
       : null;
 
-  bool get hasPendingBookmarkEdits =>
+  bool get _bookmarksPending =>
       _pendingDestinationEdits.isNotEmpty || _pendingOutlineSteps.isNotEmpty;
+
+  bool get _marksPending =>
+      _removedMarks.isNotEmpty || _marks.any((mark) => !mark.stored);
+
+  /// Changes of bookmarks or marks that the PDF doesn't have yet.
+  bool get hasPendingBookmarkEdits => _bookmarksPending || _marksPending;
+
+  bool get _savesByItself =>
+      _autoSave &&
+      !_autoSaveFailed &&
+      !_activeReadOnly &&
+      localPath != null &&
+      sourceDigest != null;
+
+  /// Whether the user has to save. While Readora does that itself, it isn't worth a button.
+  bool get _needsSaving => hasPendingBookmarkEdits && !_savesByItself;
 
   void _clearPendingOutlineReorg() {
     _bookmarkTree = const [];
+    _savedTree = null;
+    _marks = [];
+    _removedMarks = [];
+    _autoSaveTimer?.cancel();
+    _autoSaveFailed = false;
+    _crop = null;
+    _autoScrolling = false;
     _pendingOutlineSteps.clear();
     _bookmarkUndoStack.clear();
     _bookmarkRedoStack.clear();
@@ -307,6 +367,11 @@ class _ReaderScreenState extends State<ReaderScreen>
       final explorerRaw = await database.setting('explorer_last_path');
       final explorerHistoryRaw = await database.setting('explorer_history_v2');
       final explorerSortRaw = await database.setting('explorer_sort');
+      final autoSaveRaw = await database.setting('auto_save');
+      final screenRaw = await database.setting('keep_screen_on');
+      final speed = double.tryParse(
+        await database.setting('auto_scroll_speed') ?? '',
+      );
       if (!mounted) return;
       final bright =
           double.tryParse(brightRaw ?? '') ??
@@ -325,6 +390,14 @@ class _ReaderScreenState extends State<ReaderScreen>
         );
         _explorerLastLocation = explorerRaw;
         _explorerSortOrder = ExplorerSortOrder.decode(explorerSortRaw);
+        _autoSave = autoSaveRaw != 'false';
+        _keepScreenOn = screenRaw == 'true';
+        if (speed != null) {
+          _autoScrollSpeed = speed.clamp(
+            AutoScrollBar.minSpeed,
+            AutoScrollBar.maxSpeed,
+          );
+        }
       });
       if (notifRaw != null) {
         _notifications.setEnabled(notifRaw != 'false');
@@ -727,6 +800,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> _finishWindowClose() async {
+    await _settleSaves();
     final proceed = await _resolveUnsavedChanges();
     if (!proceed || !mounted) {
       _closing = false;
@@ -906,6 +980,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         state == AppLifecycleState.paused ||
         state == AppLifecycleState.detached) {
       _saveTimer?.cancel();
+      unawaited(_settleSaves());
       unawaited(_persistState());
       _enqueueImmediateMarkupSave();
       unawaited(_persistLayout());
@@ -925,6 +1000,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     searcher.removeListener(_searchUpdated);
     searcher.dispose();
     _saveTimer?.cancel();
+    _autoSaveTimer?.cancel();
     toolbarVisibility.removeListener(_onToolbarVisibilityChanged);
     toolbarVisibility.dispose();
     bookmarkAutoHide.removeListener(_onBookmarkAutoHideChanged);
@@ -1069,6 +1145,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       ..pendingRestore = currentDestination()
       ..outline = List<PdfOutlineNode>.of(outline)
       ..bookmarkTree = _bookmarkTree
+      ..savedTree = _savedTree
+      ..marks = _marks
+      ..removedMarks = _removedMarks
       ..savedBookmarkTreeState = _savedBookmarkTreeState
       ..bookmarkOverrides = Map<String, int>.of(_bookmarkOverrides)
       ..selectedBookmarkIds = Set<String>.of(_selectedBookmarkIds)
@@ -1087,8 +1166,6 @@ class _ReaderScreenState extends State<ReaderScreen>
         _bookmarkUndoStack.map(
           (e) => BookmarkHistoryEntry(
             tree: e.tree,
-            pendingSteps: e.pendingSteps,
-            pendingDestinationEdits: e.pendingDestinationEdits,
             bookmarkOverrides: e.bookmarkOverrides,
           ),
         ),
@@ -1099,8 +1176,6 @@ class _ReaderScreenState extends State<ReaderScreen>
         _bookmarkRedoStack.map(
           (e) => BookmarkHistoryEntry(
             tree: e.tree,
-            pendingSteps: e.pendingSteps,
-            pendingDestinationEdits: e.pendingDestinationEdits,
             bookmarkOverrides: e.bookmarkOverrides,
           ),
         ),
@@ -1142,6 +1217,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         nextIndex == _activeSessionIndex) {
       return;
     }
+    await _settleSaves();
     _saveTimer?.cancel();
     _snapshotCurrentIntoSession();
     await _persistState();
@@ -1179,6 +1255,16 @@ class _ReaderScreenState extends State<ReaderScreen>
       );
       outline = List<PdfOutlineNode>.of(target.outline);
       _bookmarkTree = target.bookmarkTree;
+      _savedTree = target.savedTree;
+      _marks = target.marks;
+      _removedMarks = target.removedMarks;
+      for (final mark in _marks) {
+        mark.shown = mark.stored;
+      }
+      _autoSaveTimer?.cancel();
+      _autoSaveFailed = false;
+      _crop = null;
+      _autoScrolling = false;
       _savedBookmarkTreeState = target.savedBookmarkTreeState;
       _bookmarkOverrides = Map<String, int>.of(target.bookmarkOverrides);
       _selectedBookmarkIds = Set<String>.of(target.selectedBookmarkIds);
@@ -1195,8 +1281,6 @@ class _ReaderScreenState extends State<ReaderScreen>
           target.bookmarkUndoStack.map(
             (e) => BookmarkHistoryEntry(
               tree: e.tree,
-              pendingSteps: e.pendingSteps,
-              pendingDestinationEdits: e.pendingDestinationEdits,
               bookmarkOverrides: e.bookmarkOverrides,
             ),
           ),
@@ -1207,8 +1291,6 @@ class _ReaderScreenState extends State<ReaderScreen>
           target.bookmarkRedoStack.map(
             (e) => BookmarkHistoryEntry(
               tree: e.tree,
-              pendingSteps: e.pendingSteps,
-              pendingDestinationEdits: e.pendingDestinationEdits,
               bookmarkOverrides: e.bookmarkOverrides,
             ),
           ),
@@ -1229,6 +1311,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (index != _activeSessionIndex) {
       await _switchToTab(index);
     }
+    await _settleSaves();
     if (!await _resolveUnsavedChanges()) return;
     _saveTimer?.cancel();
     await _persistState();
@@ -1308,6 +1391,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     required String name,
   }) async {
     final openWatch = Stopwatch()..start();
+    await _settleSaves();
     _saveTimer?.cancel();
     if (_activeSession != null) {
       _snapshotCurrentIntoSession();
@@ -1613,9 +1697,9 @@ class _ReaderScreenState extends State<ReaderScreen>
     final choice = await showDialog<String>(
       context: context,
       builder: (context) => GlassDialog(
-        title: const Text('Unsaved bookmark changes'),
+        title: const Text('Unsaved changes'),
         content: Text(
-          'Your bookmark edits for "$name" are not saved in the PDF yet. Save them, discard them, or cancel.',
+          'Your changes for "$name" are not saved in the PDF yet. Save them, discard them, or cancel.',
         ),
         actions: [
           TextButton(
@@ -1653,6 +1737,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       await _closeTab(_activeSessionIndex);
       return;
     }
+    await _settleSaves();
     if (!await _resolveUnsavedChanges()) return;
     _saveTimer?.cancel();
     await _persistState();
@@ -1704,6 +1789,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> setViewMode(ReaderViewMode mode) async {
+    _crop = null;
     if (mode == viewMode) return;
     setState(() => viewMode = mode);
     if (mode == ReaderViewMode.actualSize && controller.isReady) {
@@ -1822,6 +1908,33 @@ class _ReaderScreenState extends State<ReaderScreen>
                             setDialogState(() {});
                           },
                         ),
+                      const Divider(),
+                      Text(
+                        'Saving',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          color: scheme.primary,
+                        ),
+                      ),
+                      SwitchListTile(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                        ),
+                        title: const Text('Save changes automatically'),
+                        subtitle: Text(
+                          _autoSave
+                              ? 'Bookmarks, highlights and notes go into the PDF by themselves while you read.'
+                              : 'Bookmarks, highlights and notes go into the PDF when you press Save.',
+                          style: const TextStyle(fontSize: 11),
+                        ),
+                        value: _autoSave,
+                        onChanged: (v) {
+                          unawaited(_setAutoSave(v));
+                          setDialogState(() {});
+                        },
+                      ),
                       const Divider(),
                       Text(
                         'Toolbar & Panels',
@@ -1981,6 +2094,23 @@ class _ReaderScreenState extends State<ReaderScreen>
                           color: scheme.primary,
                         ),
                       ),
+                      if (Platform.isAndroid)
+                        SwitchListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                          ),
+                          title: const Text('Keep the screen on'),
+                          subtitle: const Text(
+                            'While a PDF is open. This uses more battery.',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                          value: _keepScreenOn,
+                          onChanged: (v) {
+                            unawaited(_setKeepScreenOn(v));
+                            setDialogState(() {});
+                          },
+                        ),
                       SwitchListTile(
                         dense: true,
                         contentPadding: const EdgeInsets.symmetric(
@@ -2129,6 +2259,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     }
     setState(() {});
     await controller.goToPage(pageNumber: target);
+    await _applyCrop(target);
     final nextPage = controller.pageNumber ?? target;
     if (mounted) {
       setState(() {
@@ -2184,6 +2315,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     // to that exact one-based page so it can never fall back to page 1.
     if (overridePage != null || node.dest == null) {
       await controller.goToPage(pageNumber: effectivePage);
+      await _applyCrop(effectivePage);
       if (mounted) {
         setState(() {
           page = controller.pageNumber ?? effectivePage;
@@ -2198,6 +2330,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (!ok) {
       await controller.goToPage(pageNumber: effectivePage);
     }
+    await _applyCrop(effectivePage);
     if (mounted) {
       setState(() {
         page = controller.pageNumber ?? effectivePage;
@@ -2244,6 +2377,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         title: label,
       );
     });
+    _scheduleAutoSave();
     final id = documentId;
     if (id != null && !stableId.startsWith(_newBookmark)) {
       try {
@@ -2279,30 +2413,30 @@ class _ReaderScreenState extends State<ReaderScreen>
     ], _savedShape);
   }
 
-  /// After a save, the bookmarks on screen are those in the PDF. Nothing has to be loaded again.
-  void _bookmarksSaved() {
-    List<PdfOutlineNode> saved(List<BookmarkMoveNode<PdfOutlineNode>> nodes) =>
-        [
-          for (final node in nodes)
-            PdfOutlineNode(
-              title: node.payload.title,
-              dest: switch (_bookmarkOverrides[node.id]) {
-                final target? when target >= 1 && target <= count => PdfDest(
-                  target,
-                  PdfDestCommand.fit,
-                  null,
-                ),
-                _ => node.payload.dest,
-              },
-              children: saved(node.children),
-            ),
-        ];
-    outline = saved(_bookmarkTree);
-    _pendingDestinationEdits.clear();
-    _clearPendingOutlineReorg();
-    _bookmarkOverrides = <String, int>{};
-    _bookmarkTree = _buildBookmarkTree(outline);
-    _savedShape = outlineShape(outline);
+  /// Shows [tree] with the pages [pages], and finds what the PDF needs for that.
+  void _showBookmarks(List<BookmarkNode> tree, Map<String, int> pages) {
+    final diff = diffOutline(_savedTree ?? const [], tree, pages);
+    final paths = BookmarkMoveEngine.indexPaths(diff.tree);
+    _bookmarkTree = diff.tree;
+    outline = _toPdfOutlineNodes(diff.tree);
+    _pendingOutlineSteps
+      ..clear()
+      ..addAll(diff.steps);
+    _bookmarkOverrides = Map<String, int>.of(diff.pages);
+    _pendingDestinationEdits
+      ..clear()
+      ..addAll({
+        for (final MapEntry(key: id, value: page) in diff.pages.entries)
+          id: (path: paths[id]!, page: page, title: ''),
+      });
+  }
+
+  /// The PDF has the bookmarks [tree] now. Nothing has to be loaded again. Changes that were made
+  /// during the save are still to be saved.
+  void _bookmarksSaved(List<BookmarkNode> tree, Map<String, int> pages) {
+    _savedTree = withPages(tree, pages);
+    _savedShape = outlineShape(_toPdfOutlineNodes(_savedTree!));
+    _showBookmarks(_bookmarkTree, _bookmarkOverrides);
   }
 
   List<BookmarkMoveNode<PdfOutlineNode>> _buildBookmarkTree(
@@ -2343,15 +2477,13 @@ class _ReaderScreenState extends State<ReaderScreen>
       ),
   ];
 
+  BookmarkHistoryEntry _bookmarksNow() => BookmarkHistoryEntry(
+    tree: _bookmarkTree,
+    bookmarkOverrides: Map<String, int>.of(_bookmarkOverrides),
+  );
+
   void _recordBookmarkUndo() {
-    _bookmarkUndoStack.add(
-      BookmarkHistoryEntry(
-        tree: _bookmarkTree,
-        pendingSteps: List<OutlineStep>.of(_pendingOutlineSteps),
-        pendingDestinationEdits: Map.of(_pendingDestinationEdits),
-        bookmarkOverrides: Map<String, int>.of(_bookmarkOverrides),
-      ),
-    );
+    _bookmarkUndoStack.add(_bookmarksNow());
     if (_bookmarkUndoStack.length > 50) {
       _bookmarkUndoStack.removeAt(0);
     }
@@ -2401,6 +2533,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (noticeMessage != null) {
       notice(noticeMessage);
     }
+    _scheduleAutoSave();
     unawaited(_syncWindowTitle());
   }
 
@@ -2468,52 +2601,22 @@ class _ReaderScreenState extends State<ReaderScreen>
     }
   }
 
-  void _undoBookmarkMove() {
-    if (_bookmarkUndoStack.isEmpty) return;
-    final previous = _bookmarkUndoStack.removeLast();
-    _bookmarkRedoStack.add(
-      BookmarkHistoryEntry(
-        tree: _bookmarkTree,
-        pendingSteps: List<OutlineStep>.of(_pendingOutlineSteps),
-        pendingDestinationEdits: Map.of(_pendingDestinationEdits),
-        bookmarkOverrides: Map<String, int>.of(_bookmarkOverrides),
-      ),
-    );
-    setState(() {
-      _bookmarkTree = previous.tree;
-      outline = _toPdfOutlineNodes(previous.tree);
-      _pendingOutlineSteps
-        ..clear()
-        ..addAll(previous.pendingSteps);
-      _pendingDestinationEdits
-        ..clear()
-        ..addAll(previous.pendingDestinationEdits);
-      _bookmarkOverrides = Map<String, int>.of(previous.bookmarkOverrides);
-    });
-  }
+  void _undoBookmarkMove() =>
+      _stepBookmarkHistory(_bookmarkUndoStack, _bookmarkRedoStack);
 
-  void _redoBookmarkMove() {
-    if (_bookmarkRedoStack.isEmpty) return;
-    final next = _bookmarkRedoStack.removeLast();
-    _bookmarkUndoStack.add(
-      BookmarkHistoryEntry(
-        tree: _bookmarkTree,
-        pendingSteps: List<OutlineStep>.of(_pendingOutlineSteps),
-        pendingDestinationEdits: Map.of(_pendingDestinationEdits),
-        bookmarkOverrides: Map<String, int>.of(_bookmarkOverrides),
-      ),
-    );
-    setState(() {
-      _bookmarkTree = next.tree;
-      outline = _toPdfOutlineNodes(next.tree);
-      _pendingOutlineSteps
-        ..clear()
-        ..addAll(next.pendingSteps);
-      _pendingDestinationEdits
-        ..clear()
-        ..addAll(next.pendingDestinationEdits);
-      _bookmarkOverrides = Map<String, int>.of(next.bookmarkOverrides);
-    });
+  void _redoBookmarkMove() =>
+      _stepBookmarkHistory(_bookmarkRedoStack, _bookmarkUndoStack);
+
+  void _stepBookmarkHistory(
+    List<BookmarkHistoryEntry> from,
+    List<BookmarkHistoryEntry> to,
+  ) {
+    if (from.isEmpty) return;
+    final entry = from.removeLast();
+    to.add(_bookmarksNow());
+    setState(() => _showBookmarks(entry.tree, entry.bookmarkOverrides));
+    _scheduleAutoSave();
+    unawaited(_syncWindowTitle());
   }
 
   void _cutSelectedBookmarks() {
@@ -2605,9 +2708,13 @@ class _ReaderScreenState extends State<ReaderScreen>
         ],
       ),
     );
-    field.dispose();
+    _disposeLater(field);
     return result?.trim().isEmpty == true ? null : result?.trim();
   }
+
+  /// A dialog still shows its text field while it fades out.
+  void _disposeLater(TextEditingController field) =>
+      Timer(const Duration(seconds: 1), field.dispose);
 
   void notice(
     String message, {
@@ -2636,7 +2743,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       await setBookmarkToCurrentPage(path, initial, stableId);
       return;
     }
-    if (busy || !hasDocument || !controller.isReady) return;
+    if (busy || !hasDocument || !controller.isReady || _savedTree == null) {
+      return;
+    }
     if (!(Platform.isWindows && localPath != null) &&
         !(Platform.isAndroid && sourceUri != null)) {
       notice(
@@ -2658,8 +2767,9 @@ class _ReaderScreenState extends State<ReaderScreen>
         context: context,
         builder: (context) => GlassDialog(
           title: const Text('Delete bookmark?'),
-          content: const Text(
-            'This also deletes the bookmarks inside it. The PDF changes when you save.',
+          content: Text(
+            'This also deletes the bookmarks inside it.'
+            '${_savesByItself ? '' : ' The PDF changes when you save.'}',
           ),
           actions: [
             TextButton(
@@ -2677,12 +2787,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     }
     setState(() => busy = true);
     try {
-      final file = localPath;
-      final shape = _savedShape;
-      if (file != null && shape != null && _checkedRevision != revision) {
-        await checkEditable(file, shape);
-        _checkedRevision = revision;
-      }
+      await _ensureEditable();
       if (!mounted) return;
       final List<BookmarkMoveNode<PdfOutlineNode>> tree;
       final OutlineStep step;
@@ -2732,6 +2837,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         outline = _toPdfOutlineNodes(tree);
         _pendingOutlineSteps.add(step);
       });
+      _scheduleAutoSave();
       unawaited(_syncWindowTitle());
       notice(
         switch (action) {
@@ -2739,8 +2845,10 @@ class _ReaderScreenState extends State<ReaderScreen>
           'rename' => 'Bookmark renamed.',
           _ => 'Bookmark deleted.',
         },
-        actionLabel: 'Save to PDF',
-        onAction: () => unawaited(_savePendingChanges()),
+        actionLabel: _savesByItself ? null : 'Save to PDF',
+        onAction: _savesByItself
+            ? null
+            : () => unawaited(_savePendingChanges()),
       );
     } on UnsupportedError catch (error) {
       notice(
@@ -2759,6 +2867,15 @@ class _ReaderScreenState extends State<ReaderScreen>
 
   /// The revision of the open PDF that was found to be editable.
   int? _checkedRevision;
+
+  Future<void> _ensureEditable() async {
+    final file = localPath;
+    final shape = _savedShape;
+    final checking = revision;
+    if (file == null || shape == null || _checkedRevision == checking) return;
+    await checkEditable(file, shape: shape, password: _password);
+    _checkedRevision = checking;
+  }
 
   /// One clean sentence from a worker failure, without a Dart stack trace.
   String _workerMessage(RemoteError error) {
@@ -2790,12 +2907,53 @@ class _ReaderScreenState extends State<ReaderScreen>
     }
   }
 
-  Future<bool> saveInPlace() async {
-    if (busy || !hasPendingBookmarkEdits) return false;
-    if (Platform.isAndroid && sourceUri != null && sourceDigest != null) {
-      return _saveAndroidInPlace();
+  /// Saves a moment after the last change, so that a few changes become one save.
+  void _scheduleAutoSave() {
+    _autoSaveTimer?.cancel();
+    if (!_savesByItself || !hasPendingBookmarkEdits) return;
+    _autoSaveTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) unawaited(saveInPlace(quiet: true));
+    });
+  }
+
+  /// Saves now what would be saved in a moment, and waits for a save that is running.
+  Future<void> _settleSaves() async {
+    _autoSaveTimer?.cancel();
+    if (_savesByItself && hasPendingBookmarkEdits) {
+      await saveInPlace(quiet: true);
+    } else {
+      await _saving;
     }
-    if (!Platform.isWindows || localPath == null || sourceDigest == null) {
+  }
+
+  Future<void> _setAutoSave(bool on) async {
+    setState(() {
+      _autoSave = on;
+      _autoSaveFailed = false;
+    });
+    _scheduleAutoSave();
+    try {
+      await database.setSetting('auto_save', '$on');
+    } catch (_) {
+      notice('The setting could not be saved.');
+    }
+  }
+
+  /// Adds all changes to the end of the PDF. The work is done beside the app, so reading goes on
+  /// meanwhile. A [quiet] save only speaks up when it fails.
+  Future<bool> saveInPlace({bool quiet = false}) async {
+    _autoSaveTimer?.cancel();
+    while (_saving != null) {
+      await _saving;
+    }
+    if (busy) {
+      if (quiet) _scheduleAutoSave();
+      return false;
+    }
+    if (!hasPendingBookmarkEdits) return true;
+    if (!(Platform.isWindows || Platform.isAndroid && sourceUri != null) ||
+        localPath == null ||
+        sourceDigest == null) {
       notice(
         'In-place saving is unavailable for this document provider. Use Save Copy.',
         kind: ReadoraNotificationKind.warning,
@@ -2804,134 +2962,164 @@ class _ReaderScreenState extends State<ReaderScreen>
       );
       return false;
     }
-
-    final progressId = _notifications.notify(
-      message: 'Saving changes to "$name"…',
-      kind: ReadoraNotificationKind.progress,
-    );
-    setState(() {
-      busy = true;
-      _activeSession?.saveState = DocumentSaveState.saving;
-    });
+    final save = _save(quiet);
+    _saving = save;
     try {
-      final digest = await appendToPdf(localPath!, sourceDigest!, [
-        _pendingBookmarkChange(),
-      ]);
-      if (!mounted) return true;
-      setState(() {
-        sourceDigest = digest;
-        _bookmarksSaved();
-        _activeSession?.saveState = DocumentSaveState.saved;
-      });
-      await _clearSavedOverrides();
-      await _persistState();
-      await _syncWindowTitle();
-      await refreshLibrary();
-      _notifications.dismissById(progressId);
-      notice('Saved in "$name".', kind: ReadoraNotificationKind.success);
-      return true;
-    } catch (error) {
-      _notifications.dismissById(progressId);
-      if (mounted) {
-        setState(() {
-          _activeSession?.saveState = DocumentSaveState.failed;
-          _activeSession?.lastSaveError = '$error';
-        });
-      }
-      notice(
-        'Could not save in place (pending edits preserved): $error',
-        kind: ReadoraNotificationKind.error,
-        actionLabel: 'Save Copy',
-        onAction: () => unawaited(saveCopy()),
-      );
-      return false;
+      return await save;
     } finally {
-      if (mounted) {
-        setState(() {
-          busy = false;
-        });
-      }
+      _saving = null;
+      if (mounted && hasPendingBookmarkEdits) _scheduleAutoSave();
     }
   }
 
-  Future<bool> _saveAndroidInPlace() async {
-    if (sourceUri == null || sourceDigest == null) return false;
-    final progressId = _notifications.notify(
-      message: 'Saving changes to "$name"…',
-      kind: ReadoraNotificationKind.progress,
-    );
+  Future<bool> _save(bool quiet) async {
+    final id = documentId;
+    final tree = _bookmarkTree;
+    final pages = Map<String, int>.of(_bookmarkOverrides);
+    final bookmarks = _bookmarksPending;
+    final added = [
+      for (final mark in _marks)
+        if (!mark.stored) mark,
+    ];
+    final removed = List<TextMark>.of(_removedMarks);
+    final changes = _pendingChanges();
+    final progressId = quiet
+        ? null
+        : _notifications.notify(
+            message: 'Saving changes to "$name"…',
+            kind: ReadoraNotificationKind.progress,
+          );
     setState(() {
-      busy = true;
+      if (!quiet) busy = true;
       _activeSession?.saveState = DocumentSaveState.saving;
     });
     try {
-      final file = File(localPath!);
-      final before = await file.length();
-      // The app's own copy gets the change first, and is checked. Then the same few KB are added
-      // to the original.
-      await appendToPdf(file.path, await fingerprint(file.path), [
-        _pendingBookmarkChange(),
-      ]);
-      final String? digest;
-      try {
-        final saved = await const AndroidDocuments().saveInPlace(
-          source: sourceUri!,
-          sourceDigest: sourceDigest!,
-          name: name,
-          path: file.path,
-          from: before,
-        );
-        digest = saved.digest;
-      } catch (_) {
-        final raf = await file.open(mode: FileMode.append);
-        try {
-          await raf.truncate(before);
-        } finally {
-          await raf.close();
-        }
-        rethrow;
-      }
-      if (!mounted) return true;
+      final digest = Platform.isAndroid
+          ? await _appendOnAndroid(changes)
+          : await appendToPdf(
+              localPath!,
+              sourceDigest!,
+              changes,
+              password: _password,
+            );
+      if (!mounted || documentId != id) return true;
       setState(() {
         sourceDigest = digest;
-        _bookmarksSaved();
+        _autoSaveFailed = false;
+        for (final mark in added) {
+          mark.stored = true;
+        }
+        _removedMarks = [
+          for (final mark in _removedMarks)
+            if (!removed.contains(mark)) mark,
+        ];
+        if (bookmarks) _bookmarksSaved(tree, pages);
         _activeSession?.saveState = DocumentSaveState.saved;
+        if (removed.any((mark) => mark.shown)) _reloadViewer();
       });
-      await _clearSavedOverrides();
-      await _persistState();
-      await refreshLibrary();
-      _notifications.dismissById(progressId);
-      notice('Saved in "$name".', kind: ReadoraNotificationKind.success);
+      if (bookmarks) await _clearSavedOverrides();
+      await _syncWindowTitle();
+      if (!quiet) {
+        await _persistState();
+        await refreshLibrary();
+        notice('Saved in "$name".', kind: ReadoraNotificationKind.success);
+      }
       return true;
     } catch (error) {
-      _notifications.dismissById(progressId);
-      final msg = '$error';
-      final isReadOnly = msg.contains('READ_ONLY_PROVIDER');
-      if (mounted) {
+      final text = error is RemoteError ? _workerMessage(error) : '$error';
+      final readOnly = text.contains('READ_ONLY_PROVIDER');
+      if (mounted && documentId == id) {
         setState(() {
-          if (isReadOnly) _activeReadOnly = true;
-          _activeSession?.saveState = isReadOnly
+          _autoSaveFailed = true;
+          if (readOnly) _activeReadOnly = true;
+          _activeSession?.saveState = readOnly
               ? DocumentSaveState.readOnly
               : DocumentSaveState.failed;
+          _activeSession?.lastSaveError = text;
         });
       }
       notice(
-        isReadOnly
+        readOnly
             ? 'This document provider is read-only. Your edits are kept — use Save As.'
-            : 'Could not save in place (edits preserved): $msg',
-        kind: isReadOnly
+            : 'The PDF could not be saved. Your changes are kept: $text',
+        kind: readOnly
             ? ReadoraNotificationKind.warning
             : ReadoraNotificationKind.error,
-        actionLabel: 'Save As…',
-        onAction: () => unawaited(saveAndroidAs()),
+        actionLabel: readOnly
+            ? 'Save As…'
+            : quiet
+            ? 'Try again'
+            : 'Save Copy',
+        onAction: () => unawaited(
+          readOnly
+              ? saveAndroidAs()
+              : quiet
+              ? saveInPlace()
+              : saveCopy(),
+        ),
       );
       return false;
     } finally {
-      if (mounted) setState(() => busy = false);
+      if (progressId != null) _notifications.dismissById(progressId);
+      if (mounted && !quiet) setState(() => busy = false);
     }
+  }
+
+  /// The app's own copy gets the change first, and is checked. Then the same few KB are added to
+  /// the original.
+  Future<String?> _appendOnAndroid(List<PdfChange> changes) async {
+    final file = File(localPath!);
+    final source = sourceUri!;
+    final digest = sourceDigest!;
+    final before = await file.length();
+    await appendToPdf(
+      file.path,
+      await fingerprint(file.path),
+      changes,
+      password: _password,
+    );
+    try {
+      final saved = await const AndroidDocuments().saveInPlace(
+        source: source,
+        sourceDigest: digest,
+        name: name,
+        path: file.path,
+        from: before,
+      );
+      return saved.digest;
+    } catch (_) {
+      final raf = await file.open(mode: FileMode.append);
+      try {
+        await raf.truncate(before);
+      } finally {
+        await raf.close();
+      }
+      rethrow;
+    }
+  }
+
+  List<PdfChange> _pendingChanges() => [
+    _pendingBookmarkChange(),
+    if (_marksPending)
+      MarksChange(
+        add: _marks.where((mark) => !mark.stored),
+        remove: _removedMarks,
+      ),
+  ];
+
+  /// Loads the PDF again at the same place.
+  void _reloadViewer() {
+    _pendingRestore = currentDestination();
+    _openingViewer = true;
+    for (final mark in _marks) {
+      mark.shown = mark.stored;
+    }
+    revision++;
   }
 
   Future<bool> saveWindowsAs() async {
+    await _saving;
+    if (!mounted) return false;
     if (busy || !hasPendingBookmarkEdits) return false;
     if (!Platform.isWindows || localPath == null || sourceDigest == null) {
       return false;
@@ -2967,7 +3155,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         ],
       ),
     );
-    nameCtrl.dispose();
+    _disposeLater(nameCtrl);
     if (chosenName == null || chosenName.isEmpty || !mounted) return false;
 
     Uri? folderUri;
@@ -2988,8 +3176,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       final saved = await const SafePdfCopy().write(
         sourcePath: localPath!,
         expectedFingerprint: sourceDigest!,
+        password: _password,
         directory: folder,
-        changes: [_pendingBookmarkChange()],
+        changes: _pendingChanges(),
         customFileName: chosenName,
       );
       final digest = await fingerprint(saved.path);
@@ -3010,6 +3199,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       setState(() {
         _pendingRestore = currentDestination();
         _openingViewer = true;
+        if (_password.isNotEmpty) _passwords[savedId] = _password;
         documentId = savedId;
         localPath = saved.path;
         sourceUri = null;
@@ -3035,6 +3225,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<bool> saveCopy() async {
+    await _saving;
     if (busy || !hasPendingBookmarkEdits) return false;
     if (Platform.isAndroid && sourceUri != null && sourceDigest != null) {
       return saveAndroidCopy();
@@ -3065,8 +3256,9 @@ class _ReaderScreenState extends State<ReaderScreen>
       final saved = await const SafePdfCopy().write(
         sourcePath: localPath!,
         expectedFingerprint: sourceDigest!,
+        password: _password,
         directory: folder,
-        changes: [_pendingBookmarkChange()],
+        changes: _pendingChanges(),
       );
       final savedId = Uri.file(saved.path).toString();
       try {
@@ -3111,7 +3303,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       );
       if (tree == null || !mounted) return false;
       setState(() => busy = true);
-      stagedPath = await _stageCopy([_pendingBookmarkChange()]);
+      stagedPath = await _stageCopy(_pendingChanges());
       final result = await const AndroidDocuments().saveCopy(
         source: sourceUri!,
         tree: tree,
@@ -3155,6 +3347,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   /// Saves through Android's create-document picker (ACTION_CREATE_DOCUMENT).
   /// The provider may not overwrite an existing document.
   Future<bool> saveAndroidAs() async {
+    await _saving;
     if (busy ||
         !hasPendingBookmarkEdits ||
         sourceUri == null ||
@@ -3164,7 +3357,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     String? stagedPath;
     try {
       setState(() => busy = true);
-      stagedPath = await _stageCopy([_pendingBookmarkChange()]);
+      stagedPath = await _stageCopy(_pendingChanges());
       final result = await const AndroidDocuments().saveAs(
         source: sourceUri!,
         sourceDigest: sourceDigest!,
@@ -3190,7 +3383,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     final stamp = DateTime.now().microsecondsSinceEpoch;
     final path =
         '${Directory.systemTemp.path}${Platform.pathSeparator}readora-staged-$stamp.pdf';
-    await copyPdf(localPath!, path, changes);
+    await copyPdf(localPath!, path, changes, password: _password);
     return path;
   }
 
@@ -3226,6 +3419,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     setState(() {
       _pendingRestore = currentDestination();
       _openingViewer = true;
+      if (_password.isNotEmpty) _passwords[savedId] = _password;
       documentId = savedId;
       sourceUri = result.uri;
       sourceDigest = staged.digest;
@@ -3341,6 +3535,7 @@ class _ReaderScreenState extends State<ReaderScreen>
   }
 
   Future<void> exportMarkupPdf() async {
+    await _settleSaves();
     if (busy || !hasDocument || !markupController.hasShapes) return;
     if (!(Platform.isWindows && localPath != null) &&
         !(Platform.isAndroid && sourceUri != null)) {
@@ -3351,7 +3546,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     String? stagedPath;
     try {
       final changes = [
-        _pendingBookmarkChange(),
+        ..._pendingChanges(),
         MarkupChange([for (final s in markupController.allShapes) s.encode()]),
       ];
       if (Platform.isWindows) {
@@ -3366,6 +3561,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         final saved = await const SafePdfCopy().write(
           sourcePath: localPath!,
           expectedFingerprint: sourceDigest!,
+          password: _password,
           directory: folderUri.toFilePath(),
           changes: changes,
         );
@@ -4007,7 +4203,7 @@ class _ReaderScreenState extends State<ReaderScreen>
         ],
       ),
     );
-    field.dispose();
+    _disposeLater(field);
     if (result != null) await goTo(result.clamp(1, count));
   }
 
@@ -4020,8 +4216,916 @@ class _ReaderScreenState extends State<ReaderScreen>
   // Reader composition
   // ---------------------------------------------------------------------------
 
+  // ---------------------------------------------------------------------------
+  // Passwords
+  // ---------------------------------------------------------------------------
+
+  PdfPasswordProvider _passwordProvider() {
+    final id = documentId ?? name;
+    var tries = 0;
+    return () async {
+      final known = _passwords[id];
+      if (tries++ == 0 && known != null) return known;
+      if (!mounted) return null;
+      final typed = await _askPassword(wrong: tries > 1);
+      if (typed == null) {
+        _passwords.remove(id);
+      } else {
+        _passwords[id] = typed;
+      }
+      return typed;
+    };
+  }
+
+  Future<String?> _askPassword({required bool wrong}) async {
+    final field = TextEditingController();
+    final typed = await showDialog<String>(
+      context: context,
+      builder: (context) => GlassDialog(
+        title: const Text('This PDF has a password'),
+        content: TextField(
+          controller: field,
+          autofocus: true,
+          obscureText: true,
+          enableSuggestions: false,
+          autocorrect: false,
+          decoration: InputDecoration(
+            labelText: 'Password',
+            errorText: wrong ? 'That password is not right.' : null,
+          ),
+          onSubmitted: (value) => Navigator.pop(context, value),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, field.text),
+            child: const Text('Open'),
+          ),
+        ],
+      ),
+    );
+    _disposeLater(field);
+    return typed;
+  }
+
+  /// Sets, changes or removes the password of the open PDF.
+  Future<void> _changePassword() async {
+    final path = localPath;
+    if (!controller.isReady || path == null || sourceDigest == null || busy) {
+      return;
+    }
+    if (_activeReadOnly || !(Platform.isWindows || sourceUri != null)) {
+      notice('This PDF cannot be changed where it is.');
+      return;
+    }
+    final next = await _askNewPassword(replace: _password.isNotEmpty);
+    if (next == null || !mounted) return;
+    await _settleSaves();
+    if (!mounted || busy) return;
+    if (hasPendingBookmarkEdits) {
+      notice('Save your changes first.');
+      return;
+    }
+    final id = documentId ?? name;
+    final place = currentDestination();
+    final target = Platform.isAndroid
+        ? '${Directory.systemTemp.path}/readora-staged-${DateTime.now().microsecondsSinceEpoch}.pdf'
+        : '$path.${DateTime.now().microsecondsSinceEpoch}.tmp';
+    final progress = _notifications.notify(
+      message: next.isEmpty ? 'Removing the password…' : 'Protecting "$name"…',
+      kind: ReadoraNotificationKind.progress,
+    );
+    setState(() => busy = true);
+    try {
+      await changePassword(
+        path,
+        target,
+        oldPassword: _password,
+        password: next,
+      );
+      if (!mounted) return;
+      final String? digest;
+      if (Platform.isAndroid) {
+        digest = await _replaceOnAndroid(target);
+      } else {
+        if (await fingerprint(path) != sourceDigest) {
+          throw StateError('The PDF changed since it was opened.');
+        }
+        setState(() => _viewerClosed = true);
+        digest = await _replaceFile(target, path);
+      }
+      if (next.isEmpty) {
+        _passwords.remove(id);
+      } else {
+        _passwords[id] = next;
+      }
+      sourceDigest = digest;
+      notice(
+        next.isEmpty
+            ? 'The password was removed.'
+            : 'The PDF opens only with the password now.',
+        kind: ReadoraNotificationKind.success,
+      );
+    } catch (error) {
+      notice(
+        'The PDF was not changed: ${switch (error) {
+          RemoteError() => _workerMessage(error),
+          UnsupportedError(:final message?) => message,
+          StateError(:final message) => message,
+          _ => '$error',
+        }}',
+        kind: ReadoraNotificationKind.error,
+      );
+    } finally {
+      await _deleteStaged(target);
+      _notifications.dismissById(progress);
+      if (mounted) {
+        setState(() {
+          busy = false;
+          _viewerClosed = false;
+          _pendingRestore = place;
+          _openingViewer = true;
+          for (final mark in _marks) {
+            mark.shown = mark.stored;
+          }
+          revision++;
+        });
+      }
+    }
+  }
+
+  /// Puts [source] in the place of [target], once the viewer has let go of that.
+  Future<String> _replaceFile(String source, String target) async {
+    for (var tries = 0; ; tries++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+      try {
+        await File(source).rename(target);
+        return await fingerprint(target);
+      } on FileSystemException {
+        if (tries < 50) continue;
+        throw StateError('Another program is using it.');
+      }
+    }
+  }
+
+  /// Writes [changed] into the document. When that fails, the document gets its old content back
+  /// from the app's own copy.
+  Future<String?> _replaceOnAndroid(String changed) async {
+    Future<String?> write(String path, String digest) async {
+      final saved = await const AndroidDocuments().saveInPlace(
+        source: sourceUri!,
+        sourceDigest: digest,
+        name: name,
+        path: path,
+        from: 0,
+      );
+      return saved.digest;
+    }
+
+    final String? digest;
+    try {
+      digest = await write(changed, sourceDigest!);
+    } catch (_) {
+      final now = await const AndroidDocuments().fingerprint(sourceUri!);
+      if (now != sourceDigest) sourceDigest = await write(localPath!, now);
+      rethrow;
+    }
+    await File(changed).rename(localPath!);
+    return digest;
+  }
+
+  /// Null when it was cancelled, and empty to remove the password.
+  Future<String?> _askNewPassword({required bool replace}) async {
+    final first = TextEditingController();
+    final second = TextEditingController();
+    String? error;
+    final typed = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          void submit() {
+            final text = first.text;
+            if (text.isEmpty) {
+              setDialogState(() => error = 'Type a password.');
+            } else if (text != second.text) {
+              setDialogState(() => error = 'The two passwords differ.');
+            } else {
+              Navigator.pop(context, text);
+            }
+          }
+
+          TextField field(
+            TextEditingController controller,
+            String label, {
+            String? error,
+          }) => TextField(
+            controller: controller,
+            autofocus: controller == first,
+            obscureText: true,
+            enableSuggestions: false,
+            autocorrect: false,
+            decoration: InputDecoration(labelText: label, errorText: error),
+            onSubmitted: (_) => submit(),
+          );
+
+          return GlassDialog(
+            title: Text(replace ? 'Change the password' : 'Set a password'),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'The PDF is encrypted and opens only with this password, in every reader. '
+                  'Nobody can open it when the password is forgotten. Copies that you made '
+                  'before stay without it.',
+                  style: TextStyle(fontSize: 12.5),
+                ),
+                const SizedBox(height: 8),
+                field(first, 'New password'),
+                field(second, 'The same again', error: error),
+              ],
+            ),
+            actions: [
+              if (replace)
+                TextButton(
+                  onPressed: () => Navigator.pop(context, ''),
+                  child: const Text('Remove password'),
+                ),
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancel'),
+              ),
+              FilledButton(onPressed: submit, child: const Text('Protect')),
+            ],
+          );
+        },
+      ),
+    );
+    _disposeLater(first);
+    _disposeLater(second);
+    return typed;
+  }
+
+  Widget _viewerError(
+    BuildContext context,
+    Object error,
+    StackTrace? stackTrace,
+    PdfDocumentRef documentRef,
+  ) {
+    final locked = error is PdfPasswordException;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(locked ? Icons.lock_outline : Icons.error_outline, size: 40),
+            const SizedBox(height: 12),
+            Text(
+              locked
+                  ? 'This PDF opens with its password.'
+                  : 'This PDF could not be opened.\n$error',
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 12),
+            FilledButton(
+              onPressed: () => setState(() => revision++),
+              child: Text(locked ? 'Enter password' : 'Try again'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Highlights, underlines and notes
+  // ---------------------------------------------------------------------------
+
+  /// The marks that are in the PDF, also those of other programs.
+  Future<void> _loadMarks() async {
+    final path = localPath;
+    final loading = revision;
+    if (path == null) return;
+    try {
+      while (true) {
+        final digest = sourceDigest;
+        final found = await readMarks(path, password: _password);
+        if (!mounted || loading != revision) return;
+        // Saved meanwhile.
+        if (digest != sourceDigest) continue;
+        _changeMarks(() {
+          final own = _marks.where((mark) => !mark.shown).toList();
+          _marks = [
+            for (final mark in found)
+              if (!own.any(mark.isSame) && !_removedMarks.any(mark.isSame))
+                mark,
+            ...own,
+          ];
+        });
+        return;
+      }
+    } catch (_) {
+      // The viewer shows them all the same. They just can't be listed or removed.
+    }
+  }
+
+  void _changeMarks(VoidCallback change) {
+    setState(() {
+      change();
+      _viewer = null;
+    });
+    if (controller.isReady) controller.invalidate();
+  }
+
+  int? _markableRevision;
+
+  Future<void> _addMarks(List<TextMark> marks) async {
+    final path = localPath;
+    if (marks.isEmpty || path == null) return;
+    final adding = revision;
+    try {
+      if (_markableRevision != revision) {
+        await checkEditable(path, password: _password);
+      }
+    } catch (error) {
+      notice(
+        error is UnsupportedError
+            ? '${error.message} Nothing was changed.'
+            : 'This PDF cannot be changed.',
+        kind: ReadoraNotificationKind.warning,
+      );
+      return;
+    }
+    if (!mounted || adding != revision) return;
+    _markableRevision = revision;
+    _changeMarks(() => _marks = [..._marks, ...marks]);
+    _scheduleAutoSave();
+    notice(
+      '${marks.first.kind.label} added.',
+      actionLabel: 'Undo',
+      onAction: () => _removeMarks(marks),
+    );
+  }
+
+  void _removeMarks(List<TextMark> marks) {
+    final here = _marks.where((mark) => marks.any(mark.isSame)).toList();
+    if (here.isEmpty) return;
+    _changeMarks(() {
+      _marks = [
+        for (final mark in _marks)
+          if (!here.contains(mark)) mark,
+      ];
+      // One that is being saved right now counts as saved too, see _save.
+      _removedMarks = [
+        ..._removedMarks,
+        for (final mark in here)
+          if (mark.stored || _saving != null) mark,
+      ];
+    });
+    _scheduleAutoSave();
+  }
+
+  void _addMarkActions(
+    PdfViewerContextMenuBuilderParams params,
+    List<ContextMenuButtonItem> items,
+  ) {
+    final selection = params.textSelectionDelegate;
+    if (localPath == null) return;
+    void add(String label, VoidCallback action) => items.add(
+      ContextMenuButtonItem(
+        label: label,
+        onPressed: () {
+          params.dismissContextMenu();
+          action();
+        },
+      ),
+    );
+    if (params.isTextSelectionEnabled && selection.hasSelectedText) {
+      for (final kind in const [MarkKind.highlight, MarkKind.underline]) {
+        add(kind.label, () async {
+          final ranges = await selection.getSelectedTextRanges();
+          await selection.clearTextSelection();
+          await _addMarks(marksOfSelection(ranges, kind));
+        });
+      }
+    }
+    final position = controller.localToDocument(params.anchorA);
+    final mark = _markAtPosition(position);
+    if (mark != null) {
+      add(
+        'Remove ${mark.kind.label.toLowerCase()}',
+        () => _removeMarks([mark]),
+      );
+    }
+    add('Add note', () => unawaited(_addNote(position)));
+  }
+
+  PdfPageHitTestResult? _pageAt(Offset position) => controller
+      .getPdfPageHitTestResult(position, useDocumentLayoutCoordinates: true);
+
+  TextMark? _markAtPosition(Offset position) {
+    final hit = _pageAt(position);
+    if (hit == null) return null;
+    return markAt(_marks, hit.page.pageNumber, hit.offset);
+  }
+
+  /// Adds a note at [position] of the document, or in the middle of what is on screen.
+  Future<void> _addNote([Offset? position]) async {
+    if (!controller.isReady) return;
+    final hit = _pageAt(position ?? controller.visibleRect.center);
+    if (hit == null) {
+      notice('Choose a place on a page for the note.');
+      return;
+    }
+    final text = await _askNote('');
+    if (text == null || text.isEmpty) return;
+    await _addMarks([
+      _note(hit.page.pageNumber, hit.offset.x, hit.offset.y, text),
+    ]);
+  }
+
+  TextMark _note(int page, double x, double y, String text) => TextMark(
+    page: page,
+    kind: MarkKind.note,
+    rects: [(x, y - noteSize, x + noteSize, y)],
+    text: text,
+    name: TextMark.newName(),
+  );
+
+  Future<void> _editNote(TextMark note) async {
+    final text = await _askNote(note.text, existing: true);
+    if (text == null || text == note.text || !mounted) return;
+    _removeMarks([note]);
+    if (text.isEmpty) return;
+    final (left, _, _, top) = note.rects.first;
+    await _addMarks([_note(note.page, left, top, text)]);
+  }
+
+  /// Null when it was cancelled, and empty when the note is to be deleted.
+  Future<String?> _askNote(String initial, {bool existing = false}) async {
+    final field = TextEditingController(text: initial);
+    final text = await showDialog<String>(
+      context: context,
+      builder: (context) => GlassDialog(
+        title: Text(existing ? 'Note' : 'New note'),
+        content: TextField(
+          controller: field,
+          autofocus: !existing,
+          minLines: 3,
+          maxLines: 8,
+          decoration: const InputDecoration(hintText: 'Text of the note'),
+        ),
+        actions: [
+          if (existing)
+            TextButton(
+              onPressed: () => Navigator.pop(context, ''),
+              child: const Text('Delete'),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, field.text.trim()),
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    _disposeLater(field);
+    return text;
+  }
+
+  Future<void> _showMarks() async {
+    final chosen = await showDialog<TextMark>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, setDialogState) {
+          final marks = List<TextMark>.of(_marks)
+            ..sort((a, b) => a.page.compareTo(b.page));
+          return GlassDialog(
+            title: const Text('Highlights and notes'),
+            content: marks.isEmpty
+                ? const Text(
+                    'Select text to highlight or underline it. Right-click or '
+                    'long-press a page to add a note.',
+                  )
+                : SizedBox(
+                    height: MediaQuery.sizeOf(context).height * .6,
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: ListView.builder(
+                        itemCount: marks.length,
+                        itemBuilder: (context, index) {
+                          final mark = marks[index];
+                          return ListTile(
+                            dense: true,
+                            leading: Icon(switch (mark.kind) {
+                              MarkKind.highlight => Icons.border_color_outlined,
+                              MarkKind.underline => Icons.format_underlined,
+                              MarkKind.note => Icons.sticky_note_2_outlined,
+                            }, size: 19),
+                            title: Text(
+                              mark.text.isEmpty ? mark.kind.label : mark.text,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            subtitle: Text('Page ${mark.page}'),
+                            trailing: IconButton(
+                              icon: const Icon(Icons.delete_outline, size: 19),
+                              tooltip: 'Remove',
+                              onPressed: () {
+                                _removeMarks([mark]);
+                                setDialogState(() {});
+                              },
+                            ),
+                            onTap: () => Navigator.pop(context, mark),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Close'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (chosen == null || !mounted) return;
+    await goTo(chosen.page);
+    if (mounted && chosen.kind == MarkKind.note) await _editNote(chosen);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Many bookmarks at once
+  // ---------------------------------------------------------------------------
+
+  /// Asks whether to add [entries] to the bookmarks or to replace them.
+  Future<void> _offerBookmarks(List<BookmarkEntry> entries) async {
+    final number = countEntries(entries);
+    final tree = _bookmarkTree;
+    if (_savedTree == null) return;
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (context) => GlassDialog(
+        title: Text('Add $number bookmark${number == 1 ? '' : 's'}?'),
+        content: Text(
+          '${entries.take(5).map((e) => '${e.title}  (page ${e.page})').join('\n')}'
+          '${number > 5 ? '\n…' : ''}',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          if (tree.isNotEmpty)
+            TextButton(
+              onPressed: () => Navigator.pop(context, 'replace'),
+              child: const Text('Replace all'),
+            ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, 'add'),
+            child: const Text('Add'),
+          ),
+        ],
+      ),
+    );
+    if (choice == null || !mounted) return;
+    try {
+      await _ensureEditable();
+    } on UnsupportedError catch (error) {
+      notice('${error.message} Nothing was changed.');
+      return;
+    } catch (_) {
+      notice('The bookmarks of this PDF cannot be changed safely.');
+      return;
+    }
+    if (!mounted) return;
+    var next = 0;
+    final stamp = DateTime.now().microsecondsSinceEpoch;
+    List<BookmarkNode> nodes(List<BookmarkEntry> entries) => [
+      for (final entry in entries)
+        BookmarkNode(
+          id: '$_newBookmark$stamp-${next++}',
+          title: entry.title,
+          payload: PdfOutlineNode(
+            title: entry.title,
+            dest: PdfDest(entry.page, PdfDestCommand.fit, null),
+            children: const [],
+          ),
+          children: nodes(entry.children),
+        ),
+    ];
+    _recordBookmarkUndo();
+    setState(
+      () => _showBookmarks([
+        if (choice == 'add') ..._bookmarkTree,
+        ...nodes(entries),
+      ], _bookmarkOverrides),
+    );
+    _scheduleAutoSave();
+    unawaited(_syncWindowTitle());
+    notice(
+      '$number bookmark${number == 1 ? '' : 's'} added.',
+      actionLabel: 'Undo',
+      onAction: _undoBookmarkMove,
+    );
+  }
+
+  Future<void> _importBookmarks() async {
+    try {
+      final file = await FilePicker.pickFile(
+        dialogTitle: 'Choose a text file with bookmarks',
+        type: FileType.custom,
+        allowedExtensions: const ['txt'],
+      );
+      if (file == null || !mounted) return;
+      final entries = bookmarksFromText(
+        utf8.decode(await file.readAsBytes(), allowMalformed: true),
+        count,
+      );
+      if (!mounted) return;
+      if (entries.isEmpty) {
+        notice('That file has no bookmarks.');
+        return;
+      }
+      await _offerBookmarks(entries);
+    } on FormatException catch (error) {
+      notice(
+        'Nothing was added. ${error.message}',
+        kind: ReadoraNotificationKind.warning,
+      );
+    } catch (_) {
+      notice(
+        'The file could not be read.',
+        kind: ReadoraNotificationKind.error,
+      );
+    }
+  }
+
+  Future<void> _exportBookmarks() async {
+    if (_bookmarkTree.isEmpty) {
+      notice('This PDF has no bookmarks.');
+      return;
+    }
+    List<BookmarkEntry> entries(List<BookmarkNode> nodes) => [
+      for (final node in nodes)
+        BookmarkEntry(
+          node.title,
+          _bookmarkOverrides[node.id] ?? node.payload.dest?.pageNumber ?? 1,
+          entries(node.children),
+        ),
+    ];
+    final base = name.replaceFirst(RegExp(r'\.pdf$', caseSensitive: false), '');
+    try {
+      final saved = await FilePicker.saveFile(
+        dialogTitle: 'Save the bookmarks as text',
+        fileName: '$base bookmarks.txt',
+        mimeType: 'text/plain',
+        bytes: utf8.encode(bookmarksToText(entries(_bookmarkTree))),
+      );
+      if (saved == null) return;
+      notice('Bookmarks exported.', kind: ReadoraNotificationKind.success);
+    } catch (_) {
+      notice(
+        'The bookmarks could not be exported.',
+        kind: ReadoraNotificationKind.error,
+      );
+    }
+  }
+
+  /// Reads the text of all pages and offers the headings as bookmarks.
+  Future<void> _bookmarkHeadings() async {
+    if (!controller.isReady || busy) return;
+    final document = controller.document;
+    final reading = revision;
+    var cancelled = false;
+    final progress = _notifications.notify(
+      message: 'Looking for headings…',
+      kind: ReadoraNotificationKind.progress,
+      actionLabel: 'Cancel',
+      onAction: () => cancelled = true,
+    );
+    final pages = <List<TextLine>>[];
+    try {
+      for (final page in document.pages.toList()) {
+        pages.add(
+          linesOfPage(await page.loadStructuredText(ensureLoaded: true)),
+        );
+        if (cancelled || !mounted || reading != revision) return;
+      }
+    } catch (_) {
+      notice('The text of this PDF could not be read.');
+      return;
+    } finally {
+      _notifications.dismissById(progress);
+    }
+    final entries = await Isolate.run(() => findHeadings(pages));
+    if (!mounted || reading != revision) return;
+    if (entries.isEmpty) {
+      notice(
+        pages.every((lines) => lines.isEmpty)
+            ? 'This PDF has no text, only pictures of it.'
+            : 'No headings were found.',
+      );
+      return;
+    }
+    await _offerBookmarks(entries);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Pages, margins, auto-scroll, printing and the screen
+  // ---------------------------------------------------------------------------
+
+  Future<void> _showThumbnails() async {
+    if (!controller.isReady) return;
+    final chosen = await showPageThumbnails(
+      context,
+      controller.document,
+      controller.pageNumber ?? page,
+    );
+    if (chosen != null && mounted) await goTo(chosen);
+  }
+
+  Future<void> _toggleCrop() async {
+    if (!controller.isReady) return;
+    final current = controller.pageNumber ?? page;
+    if (_crop != null) {
+      setState(() => _crop = null);
+      await controller.goTo(
+        controller.calcMatrixFitWidthForPage(pageNumber: current),
+      );
+      return;
+    }
+    final measuring = revision;
+    final ContentWidth? content;
+    try {
+      content = await measureContent(controller.document, current);
+    } catch (_) {
+      notice('The margins could not be measured.');
+      return;
+    }
+    if (!mounted || measuring != revision) return;
+    if (content == null) {
+      notice('These pages have no wide margins.');
+      return;
+    }
+    setState(() => _crop = content);
+    await _applyCrop();
+  }
+
+  /// Zooms to the content between the margins, at the top of [target] or where the reader is.
+  Future<void> _applyCrop([int? target]) async {
+    final crop = _crop;
+    if (crop == null || !mounted || !controller.isReady) return;
+    final pages = controller.layout.pageLayouts;
+    final number = (target ?? controller.pageNumber ?? page).clamp(
+      1,
+      pages.length,
+    );
+    final rect = pages[number - 1];
+    await controller.goToPosition(
+      documentOffset: Offset(
+        rect.left + rect.width * crop.left,
+        target != null ? rect.top : controller.visibleRect.top,
+      ),
+      zoom: controller.viewSize.width / (rect.width * (crop.right - crop.left)),
+    );
+  }
+
+  Future<void> _toggleAutoScroll() async {
+    if (_autoScrolling) {
+      setState(() => _autoScrolling = false);
+      return;
+    }
+    if (singlePage) {
+      notice('Auto-scroll needs single page mode off, so that is off now.');
+      await togglePaging();
+      if (!mounted) return;
+    }
+    setState(() => _autoScrolling = true);
+  }
+
+  void _setAutoScrollSpeed(double speed) {
+    setState(() => _autoScrollSpeed = speed);
+    unawaited(
+      database
+          .setSetting('auto_scroll_speed', speed.toStringAsFixed(1))
+          .catchError((_) {}),
+    );
+  }
+
+  Future<void> _print() async {
+    final path = localPath;
+    if (!controller.isReady || path == null || busy) return;
+    final document = controller.document;
+    if (document.permissions?.allowsPrinting == false) {
+      notice('This PDF does not allow printing.');
+      return;
+    }
+    await _settleSaves();
+    String? progress;
+    try {
+      if (Platform.isAndroid) {
+        if (_password.isNotEmpty) {
+          notice('Android cannot print PDFs that have a password.');
+          return;
+        }
+        await const AndroidDocuments().printPdf(path, name);
+        return;
+      }
+      final job = await askPrinter(
+        await windowManager.getId(),
+        document.pages.length,
+      );
+      if (job == null) return;
+      var cancelled = false;
+      progress = _notifications.notify(
+        message: 'Printing "$name"…',
+        kind: ReadoraNotificationKind.progress,
+        actionLabel: 'Cancel',
+        onAction: () => cancelled = true,
+      );
+      await printPages(
+        document,
+        job,
+        name,
+        onPage: (_) => !cancelled && mounted,
+      );
+      notice(cancelled ? 'Printing was cancelled.' : 'Sent to the printer.');
+    } catch (error) {
+      notice(
+        'Printing did not work: ${error is RemoteError ? _workerMessage(error) : error}',
+        kind: ReadoraNotificationKind.error,
+      );
+    } finally {
+      if (progress != null) _notifications.dismissById(progress);
+    }
+  }
+
+  Future<void> _setKeepScreenOn(bool on) async {
+    setState(() => _keepScreenOn = on);
+    try {
+      await database.setSetting('keep_screen_on', '$on');
+    } catch (_) {
+      notice('The setting could not be saved.');
+    }
+  }
+
+  /// Tells Android when the screen has to stay on: while a PDF is open, if the reader wants that,
+  /// and always while it scrolls by itself.
+  void _updateScreen() {
+    if (!Platform.isAndroid) return;
+    final on = hasDocument && (_keepScreenOn || _autoScrolling);
+    if (on == _screenKeptOn) return;
+    _screenKeptOn = on;
+    unawaited(
+      const AndroidDocuments().keepScreenOn(on).catchError((_) {
+        // The screen then goes off as usual.
+      }),
+    );
+  }
+
+  List<ReaderMenuAction> _tools() => [
+    ReaderMenuAction(
+      'Crop white margins',
+      () => unawaited(_toggleCrop()),
+      checked: _crop != null,
+    ),
+    ReaderMenuAction(
+      'Auto-scroll',
+      () => unawaited(_toggleAutoScroll()),
+      checked: _autoScrolling,
+    ),
+    ReaderMenuAction('Page thumbnails…', () => unawaited(_showThumbnails())),
+    ReaderMenuAction('Highlights and notes…', () => unawaited(_showMarks())),
+    ReaderMenuAction('Add note here…', () => unawaited(_addNote())),
+    ReaderMenuAction(
+      'Make bookmarks from headings…',
+      () => unawaited(_bookmarkHeadings()),
+    ),
+    ReaderMenuAction('Import bookmarks…', () => unawaited(_importBookmarks())),
+    ReaderMenuAction('Export bookmarks…', () => unawaited(_exportBookmarks())),
+    ReaderMenuAction(
+      _password.isEmpty ? 'Protect with a password…' : 'Change the password…',
+      () => unawaited(_changePassword()),
+    ),
+    ReaderMenuAction('Print…', () => unawaited(_print())),
+  ];
+
   Widget _buildViewer(BuildContext context) {
-    if (_restoringTabs) return const SizedBox.expand();
+    if (_restoringTabs || _viewerClosed) {
+      _viewer = null;
+      return const SizedBox.expand();
+    }
     final builtFor = (
       documentId,
       revision,
@@ -4032,6 +5136,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       markupController.isDrawingToolActive,
       _canvasColor(context),
       _readingFilters,
+      _crop != null,
     );
     if (_viewer == null || _viewerFor != builtFor) {
       _viewerFor = builtFor;
@@ -4044,8 +5149,17 @@ class _ReaderScreenState extends State<ReaderScreen>
     final viewer = RepaintBoundary(
       child: PdfViewer(
         localPath != null
-            ? PdfDocumentRefFile(localPath!)
-            : PdfDocumentRefData(bytes!, sourceName: '$name-$revision'),
+            ? PdfDocumentRefFile(
+                localPath!,
+                passwordProvider: _passwordProvider(),
+                // A saved PDF has to be read again, also while the old viewer still has it.
+                key: PdfDocumentRefKey(localPath!, [revision]),
+              )
+            : PdfDocumentRefData(
+                bytes!,
+                sourceName: '$name-$revision',
+                passwordProvider: _passwordProvider(),
+              ),
         key: ValueKey('${documentId ?? name}-$revision'),
         initialPageNumber: page,
         controller: controller,
@@ -4058,6 +5172,9 @@ class _ReaderScreenState extends State<ReaderScreen>
           ),
           layoutStrategy: SequentialPagesLayout(fitMode: viewMode.fitMode),
           paging: singlePage ? const PdfPaging() : null,
+          panAxis: _crop != null ? PanAxis.vertical : PanAxis.free,
+          errorBannerBuilder: _viewerError,
+          customizeContextMenuItems: _addMarkActions,
           panEnabled: !markupController.isDrawingToolActive,
           scaleEnabled: !markupController.isDrawingToolActive,
           limitRenderingCache: true,
@@ -4089,6 +5206,14 @@ class _ReaderScreenState extends State<ReaderScreen>
             },
           ),
           onGeneralTap: (context, controller, details) {
+            if (details.type == PdfViewerGeneralTapType.tap &&
+                !markupController.active) {
+              final mark = _markAtPosition(details.documentPosition);
+              if (mark?.kind == MarkKind.note) {
+                unawaited(_editNote(mark!));
+                return true;
+              }
+            }
             if (!Platform.isAndroid) return false;
             if (details.type != PdfViewerGeneralTapType.tap) return false;
             if (details.tapOn == PdfViewerPart.selectedText) return false;
@@ -4098,6 +5223,8 @@ class _ReaderScreenState extends State<ReaderScreen>
           },
           pagePaintCallbacks: [
             searcher.pageTextMatchPaintCallback,
+            (canvas, pageRect, pdfPage) =>
+                paintMarks(canvas, pageRect, pdfPage, _marks),
             (canvas, pageRect, pdfPage) =>
                 paintPageMarkup(canvas, pageRect, pdfPage, markupController),
           ],
@@ -4131,11 +5258,19 @@ class _ReaderScreenState extends State<ReaderScreen>
                 _activeSession?.count = controller.pageCount;
                 _activeSession?.openDurationMs = elapsed;
                 _savedShape = outlineShape(loaded);
-                if (_pendingOutlineSteps.isEmpty) {
-                  outline = loaded;
-                  _bookmarkTree = _buildBookmarkTree(loaded);
+                // After a tab change the ids stay, so that undo does too.
+                if (_savedTree == null || !sameBookmarks(_savedTree!, loaded)) {
+                  _savedTree = _buildBookmarkTree(loaded);
+                  _bookmarkUndoStack.clear();
+                  _bookmarkRedoStack.clear();
+                  if (_pendingOutlineSteps.isEmpty) {
+                    outline = loaded;
+                    _bookmarkTree = _savedTree!;
+                  }
                 }
               });
+              unawaited(_loadMarks());
+              _scheduleAutoSave();
               final restore = _pendingRestore;
               _pendingRestore = null;
               if (restore != null) {
@@ -4345,7 +5480,7 @@ class _ReaderScreenState extends State<ReaderScreen>
       currentPage: page,
       pageCount: count,
       busy: busy,
-      dirty: hasPendingBookmarkEdits,
+      dirty: _needsSaving,
       floating: box.width > 60,
       compact: compact,
       width: box.width,
@@ -4434,7 +5569,7 @@ class _ReaderScreenState extends State<ReaderScreen>
           zoomPercent: _shownZoom,
           canGoBack: history.back.isNotEmpty,
           canGoForward: history.forward.isNotEmpty,
-          hasStagedBookmarkEdits: hasPendingBookmarkEdits,
+          hasStagedBookmarkEdits: _needsSaving,
           currentPageBookmarked: currentPageBookmarked,
           panelVisible: panelVisible,
           searchVisible: searchVisible,
@@ -4578,6 +5713,7 @@ class _ReaderScreenState extends State<ReaderScreen>
           explorerVisible: _explorerVisible,
           filterActive: !_readingFilters.isDefault,
           readOnly: _activeReadOnly,
+          tools: _tools(),
           onToggleExplorer: () {
             toolbarVisibility.onToolbarInteraction();
             setState(() => _explorerVisible = !_explorerVisible);
@@ -4881,6 +6017,21 @@ class _ReaderScreenState extends State<ReaderScreen>
               ),
             ),
 
+            if (_autoScrolling)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: safePadding.bottom + 84,
+                child: Center(
+                  child: AutoScrollBar(
+                    controller: controller,
+                    speed: _autoScrollSpeed,
+                    onSpeed: _setAutoScrollSpeed,
+                    onClose: () => setState(() => _autoScrolling = false),
+                  ),
+                ),
+              ),
+
             // Outside-click dismissal barrier when floating bookmark panel is open.
             if (bookmarkOpen)
               Positioned.fill(
@@ -5147,18 +6298,25 @@ class _ReaderScreenState extends State<ReaderScreen>
       _collapseBookmarkPanelToBubble();
       return;
     }
-    if (_pendingOutlineSteps.isEmpty) return;
+    await _settleSaves();
+    if (!mounted) return;
+    if (!hasPendingBookmarkEdits) {
+      // Everything is saved now, so this may close the app.
+      await SystemNavigator.pop();
+      return;
+    }
     if (!await _resolveUnsavedChanges() || !mounted) return;
     if (hasPendingBookmarkEdits) {
       final previousPosition = currentDestination();
       setState(() {
         _pendingRestore = previousPosition;
         _openingViewer = true;
+        _pendingDestinationEdits.clear();
         _clearPendingOutlineReorg();
         revision++;
         outline = [];
       });
-      notice('Unsaved bookmark changes discarded.');
+      notice('Unsaved changes discarded.');
     }
   }
 
@@ -5371,6 +6529,7 @@ class _ReaderScreenState extends State<ReaderScreen>
     final overlayStyle =
         (isDark ? SystemUiOverlayStyle.light : SystemUiOverlayStyle.dark)
             .copyWith(statusBarColor: Colors.transparent);
+    _updateScreen();
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayStyle,
       child: Focus(

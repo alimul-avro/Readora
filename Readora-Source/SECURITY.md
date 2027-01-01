@@ -8,5 +8,6 @@
 ## Safe PDF Handling
 
 - Saving never rewrites an original PDF: the change is added to its end after checking that the file is the one that was opened (size, time and hash of both ends). The result is read back, and on failure the file is cut back to what it was. Android providers that cannot add to a file get the whole file, verified by SHA-256.
-- Encrypted and digitally signed PDFs are refused for outline mutation so cryptographic signatures are never invalidated.
+- Digitally signed PDFs are refused for changes so signatures are never invalidated. So are PDFs whose author forbids changes.
+- **Set a password** encrypts the whole PDF with AES-256 (PDF 2.0, revision 6). Passwords are kept in memory until Readora closes and are never stored or logged. Changes saved later are encrypted too. Copies made before stay unprotected, and on Android the app's own cached copy is replaced by the protected one.
 - Android uses scoped Storage Access Framework (SAF) URI grants rather than broad external storage permissions.

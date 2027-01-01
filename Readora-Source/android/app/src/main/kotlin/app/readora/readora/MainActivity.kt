@@ -1,15 +1,24 @@
 package app.readora.readora
 
 import android.app.Activity
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Handler
 import android.os.Looper
+import android.os.ParcelFileDescriptor
+import android.print.PageRange
+import android.print.PrintAttributes
+import android.print.PrintDocumentAdapter
+import android.print.PrintDocumentInfo
+import android.print.PrintManager
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
 import android.system.Os
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -79,6 +88,23 @@ class MainActivity : FlutterActivity() {
                     val path = arguments?.get("path") as? String
                     if (path != null) openCopies.remove(path) // It stays for the next time, see makeRoom.
                     true
+                }
+                "fingerprint" -> runIo(result) { fingerprint(contentUri(arguments?.get("uri"))) }
+                "keepScreenOn" -> {
+                    if (arguments?.get("on") == true) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                    result.success(null)
+                }
+                "print" -> {
+                    try {
+                        printPdf(File(arguments?.get("path") as String), arguments["name"] as? String ?: "PDF")
+                        result.success(null)
+                    } catch (error: Exception) {
+                        result.error("print", error.message ?: "Printing is unavailable.", null)
+                    }
                 }
                 "canWrite" -> runIo(result) {
                     val uri = contentUri(arguments?.get("uri"))
@@ -766,6 +792,63 @@ class MainActivity : FlutterActivity() {
             cacheDir.listFiles { file -> file.name.startsWith("readora-staged-") || file.name.startsWith("readora-save-") }
                 ?.forEach { deleteQuietly(it) }
         }
+    }
+
+    /** Gives the PDF as it is to the print service, which draws the pages. */
+    private fun printPdf(file: File, name: String) {
+        if (!file.canonicalPath.startsWith(cacheDir.canonicalPath + File.separator) || !file.isFile) {
+            throw IllegalArgumentException("This document cannot be printed.")
+        }
+        val adapter = object : PrintDocumentAdapter() {
+            override fun onLayout(
+                oldAttributes: PrintAttributes?,
+                newAttributes: PrintAttributes,
+                cancellation: CancellationSignal?,
+                callback: LayoutResultCallback,
+                extras: Bundle?,
+            ) {
+                if (cancellation?.isCanceled == true) {
+                    callback.onLayoutCancelled()
+                    return
+                }
+                val info = PrintDocumentInfo.Builder(name)
+                    .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
+                    .build()
+                callback.onLayoutFinished(info, oldAttributes != newAttributes)
+            }
+
+            override fun onWrite(
+                pages: Array<out PageRange>,
+                destination: ParcelFileDescriptor,
+                cancellation: CancellationSignal?,
+                callback: WriteResultCallback,
+            ) {
+                Thread {
+                    try {
+                        FileInputStream(file).use { input ->
+                            FileOutputStream(destination.fileDescriptor).use { output ->
+                                val buffer = ByteArray(TRANSFER_BUFFER)
+                                while (cancellation?.isCanceled != true) {
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    output.write(buffer, 0, count)
+                                }
+                            }
+                        }
+                        main.post {
+                            if (cancellation?.isCanceled == true) {
+                                callback.onWriteCancelled()
+                            } else {
+                                callback.onWriteFinished(arrayOf(PageRange.ALL_PAGES))
+                            }
+                        }
+                    } catch (error: Exception) {
+                        main.post { callback.onWriteFailed(error.message) }
+                    }
+                }.start()
+            }
+        }
+        (getSystemService(Context.PRINT_SERVICE) as PrintManager).print(name, adapter, null)
     }
 
     private fun deleteQuietly(file: File) {

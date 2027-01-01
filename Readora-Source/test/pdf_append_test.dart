@@ -174,8 +174,11 @@ void main() {
         ],
       ],
     ];
-    await checkEditable(file.path, shape);
-    await expectLater(checkEditable(file.path, const []), throwsStateError);
+    await checkEditable(file.path, shape: shape);
+    await expectLater(
+      checkEditable(file.path, shape: const []),
+      throwsStateError,
+    );
   });
 
   test('works from a State with a live Timer', () async {

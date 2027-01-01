@@ -12,6 +12,7 @@ class SafePdfCopy {
     required String directory,
     required List<PdfChange> changes,
     String? customFileName,
+    String password = '',
   }) async {
     Future<void> checkSource() async {
       if (await fingerprint(sourcePath) != expectedFingerprint) {
@@ -30,7 +31,7 @@ class SafePdfCopy {
     }
     final output = await _create(sourcePath, directory, customFileName);
     try {
-      await copyPdf(sourcePath, output.path, changes);
+      await copyPdf(sourcePath, output.path, changes, password: password);
       await checkSource();
       return output;
     } catch (_) {

@@ -2,6 +2,14 @@
 
 ## Unreleased — Readora 1.3.0: Faster with Heavy PDFs
 
+### Added
+- **Automatic saving.** Bookmarks, highlights and notes are saved into the PDF in the background, about a second after a change. Turn off **Save changes automatically** in Settings to save by hand.
+- **Passwords.** Open PDFs that need one, and set, change or remove the password of a PDF from the More menu (AES-256). Readora never stores the password.
+- **Highlight, underline and notes**, saved as standard PDF annotations that other readers show.
+- **Bookmarks from headings**, and importing and exporting bookmarks as a text file.
+- **Page thumbnails**, **printing**, **auto-scroll** and **cropping of white margins**.
+- **Keep the screen on** while reading, on Android.
+
 ### Changed
 - **Saving bookmarks** writes only the change, usually a few KB, to the end of the same PDF. Readora no longer rewrites the whole file and no longer keeps copies in a `Readora Backups` folder. Existing backup folders are left as they are.
 - A save is read back and checked. If anything is wrong, the PDF is put back exactly as it was.

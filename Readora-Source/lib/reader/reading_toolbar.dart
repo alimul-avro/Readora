@@ -12,6 +12,17 @@ import '../workspace/workspace_layout.dart';
 import 'reader_shortcuts.dart';
 import 'view_mode.dart';
 
+/// One more entry of the "More" menu.
+class ReaderMenuAction {
+  const ReaderMenuAction(this.label, this.onSelected, {this.checked});
+
+  final String label;
+  final VoidCallback onSelected;
+
+  /// Null when it isn't a switch.
+  final bool? checked;
+}
+
 /// Single unified, movable, 4-edge dockable, floating, and bubble-collapsible
 /// Apple Liquid Glass reading toolbar for Windows and Android.
 class UnifiedReadingToolbar extends StatelessWidget {
@@ -73,6 +84,7 @@ class UnifiedReadingToolbar extends StatelessWidget {
     this.explorerVisible = false,
     this.filterActive = false,
     this.readOnly = false,
+    this.tools = const [],
     this.onToggleExplorer,
     this.onOpenReadingFilters,
     this.onShowDocumentInfo,
@@ -142,6 +154,7 @@ class UnifiedReadingToolbar extends StatelessWidget {
   final bool explorerVisible;
   final bool filterActive;
   final bool readOnly;
+  final List<ReaderMenuAction> tools;
   final VoidCallback? onToggleExplorer;
   final VoidCallback? onOpenReadingFilters;
   final VoidCallback? onShowDocumentInfo;
@@ -536,6 +549,8 @@ class UnifiedReadingToolbar extends StatelessWidget {
           onOpenSettings?.call();
         case 'about':
           onShowAbout();
+        default:
+          tools[int.parse(value)].onSelected();
       }
     },
     itemBuilder: (context) => [
@@ -570,6 +585,15 @@ class UnifiedReadingToolbar extends StatelessWidget {
           value: 'resetRotation',
           child: Text('Restore original orientation'),
         ),
+      for (final (index, tool) in tools.indexed)
+        if (tool.checked case final checked?)
+          CheckedPopupMenuItem(
+            value: '$index',
+            checked: checked,
+            child: Text(tool.label),
+          )
+        else
+          PopupMenuItem(value: '$index', child: Text(tool.label)),
       const PopupMenuDivider(),
       CheckedPopupMenuItem(
         value: 'dockTop',

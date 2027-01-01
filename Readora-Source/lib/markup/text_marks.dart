@@ -1,0 +1,330 @@
+import 'dart:isolate';
+import 'dart:math' as math;
+
+import 'package:flutter/widgets.dart';
+import 'package:pdf_document/pdf_document.dart' as doc;
+import 'package:pdfrx/pdfrx.dart';
+
+import '../bookmarks/mapped_file.dart';
+import '../bookmarks/outline_change.dart';
+import '../bookmarks/pdf_append.dart';
+
+enum MarkKind {
+  highlight('Highlight', 'Highlight', 0xFFD100),
+  underline('Underline', 'Underline', 0x10A010),
+  note('Note', 'Text', 0xFFD100);
+
+  const MarkKind(this.label, this.subtype, this.color);
+
+  final String label;
+
+  /// Its name in a PDF.
+  final String subtype;
+  final int color;
+}
+
+/// Left, bottom, right and top in the coordinates of the page.
+typedef MarkRect = (double, double, double, double);
+
+/// A highlight, an underline or a note. They are standard PDF annotations once saved.
+class TextMark {
+  TextMark({
+    required this.page,
+    required this.kind,
+    required this.rects,
+    required this.text,
+    this.name,
+    this.object,
+    this.stored = false,
+    this.shown = false,
+  });
+
+  /// One-based.
+  final int page;
+  final MarkKind kind;
+  final List<MarkRect> rects;
+
+  /// What a note says, or the text that is marked.
+  final String text;
+
+  /// Its name in the PDF. Marks of other programs may have none.
+  final String? name;
+
+  /// The number of its object, when it was read from the PDF.
+  final int? object;
+
+  /// Whether it is in the PDF.
+  bool stored;
+
+  /// Whether the viewer draws it. It doesn't before it has loaded the saved PDF again.
+  bool shown;
+
+  bool isSame(TextMark other) =>
+      name != null && name == other.name ||
+      object != null && object == other.object;
+
+  static int _last = 0;
+  static String newName() =>
+      'readora-${DateTime.now().microsecondsSinceEpoch}-${_last++}';
+}
+
+/// The size of the sign of a note.
+const double noteSize = 20;
+
+typedef NewMark = ({
+  int page,
+  MarkKind kind,
+  List<MarkRect> rects,
+  String text,
+  String? name,
+});
+
+/// Adds marks to a PDF and removes others.
+class MarksChange extends PdfChange {
+  MarksChange({
+    Iterable<TextMark> add = const [],
+    Iterable<TextMark> remove = const [],
+  }) : add = [
+         for (final mark in add)
+           (
+             page: mark.page,
+             kind: mark.kind,
+             rects: mark.rects,
+             text: mark.text,
+             name: mark.name,
+           ),
+       ],
+       remove = [
+         for (final mark in remove)
+           (page: mark.page, name: mark.name, object: mark.object),
+       ];
+
+  final List<NewMark> add;
+  final List<({int page, String? name, int? object})> remove;
+
+  @override
+  void apply(
+    doc.PdfDocument document,
+    doc.PdfEditor editor,
+    OutlineSnapshot outline,
+  ) {
+    for (final number in {for (final mark in remove) mark.page}) {
+      if (number < 1 || number > document.pageCount) continue;
+      final gone = remove.where((mark) => mark.page == number);
+      editor.removeAnnotations(number - 1, [
+        for (final annotation in document.page(number - 1).annotations)
+          if (gone.any(
+            (mark) =>
+                mark.name != null && mark.name == annotation.name ||
+                mark.object != null &&
+                    mark.object ==
+                        document.cos.referenceTo(annotation.dict)?.objectNumber,
+          ))
+            annotation,
+      ]);
+    }
+    for (final mark in add) {
+      final page = mark.page - 1;
+      if (page < 0 || page >= document.pageCount || mark.rects.isEmpty) {
+        throw RangeError('That page is outside this document.');
+      }
+      // The viewer counts from the corner of what it shows.
+      final box = document.page(page).cropBox;
+      final rects = [
+        for (final (left, bottom, right, top) in mark.rects)
+          doc.PdfRect(
+            left + box.left,
+            bottom + box.bottom,
+            right + box.left,
+            top + box.bottom,
+          ),
+      ];
+      switch (mark.kind) {
+        case MarkKind.highlight:
+          editor.addHighlight(
+            page,
+            rects,
+            color: mark.kind.color,
+            name: mark.name,
+          );
+        case MarkKind.underline:
+          editor.addUnderline(
+            page,
+            rects,
+            color: mark.kind.color,
+            name: mark.name,
+          );
+        case MarkKind.note:
+          editor.addNote(
+            page,
+            rects.first.left,
+            rects.first.top,
+            mark.text,
+            color: mark.kind.color,
+            name: mark.name,
+          );
+      }
+    }
+  }
+}
+
+/// The highlights, underlines and notes in the PDF at [path], also those of other programs.
+Future<List<TextMark>> readMarks(String path, {String password = ''}) =>
+    Isolate.run(
+      () => withFileBytes(path, (bytes) {
+        final document = doc.PdfDocument.open(bytes, password: password);
+        final marks = <TextMark>[];
+        for (var i = 0; i < document.pageCount; i++) {
+          final page = document.page(i);
+          if (!page.dict.containsKey('Annots')) continue;
+          for (final annotation in page.annotations) {
+            final kind = MarkKind.values
+                .where((kind) => kind.subtype == annotation.subtype)
+                .firstOrNull;
+            final object = document.cos
+                .referenceTo(annotation.dict)
+                ?.objectNumber;
+            if (kind == null || object == null) continue;
+            final rect = annotation.rect;
+            final box = page.cropBox;
+            marks.add(
+              TextMark(
+                page: i + 1,
+                kind: kind,
+                rects: [
+                  (
+                    rect.left - box.left,
+                    rect.bottom - box.bottom,
+                    rect.right - box.left,
+                    rect.top - box.bottom,
+                  ),
+                ],
+                text: annotation.contents?.trim() ?? '',
+                name: annotation.name,
+                object: object,
+                stored: true,
+                shown: true,
+              ),
+            );
+          }
+        }
+        return marks;
+      }),
+    );
+
+/// One mark for each page of a selection, with one rectangle for each line.
+List<TextMark> marksOfSelection(List<PdfPageTextRange> ranges, MarkKind kind) =>
+    [
+      for (final range in ranges)
+        if (linesOf(range.pageText.charRects.sublist(range.start, range.end))
+            case final rects when rects.isNotEmpty)
+          TextMark(
+            page: range.pageNumber,
+            kind: kind,
+            rects: rects,
+            text: range.text.replaceAll(RegExp(r'\s+'), ' ').trim(),
+            name: TextMark.newName(),
+          ),
+    ];
+
+/// Joins the boxes of characters to one box for each line.
+List<MarkRect> linesOf(List<PdfRect> characters) {
+  final lines = <MarkRect>[];
+  for (final c in characters) {
+    if (c.isEmpty) continue;
+    if (lines.isNotEmpty) {
+      final (left, bottom, right, top) = lines.last;
+      final shared = math.min(top, c.top) - math.max(bottom, c.bottom);
+      // On the same line, and not in the next column.
+      if (shared > math.min(top - bottom, c.height) * .4 &&
+          c.left < right + (top - bottom) * 3 &&
+          c.right > left - (top - bottom) * 3) {
+        lines.last = (
+          math.min(left, c.left),
+          math.min(bottom, c.bottom),
+          math.max(right, c.right),
+          math.max(top, c.top),
+        );
+        continue;
+      }
+    }
+    lines.add((c.left, c.bottom, c.right, c.top));
+  }
+  return lines;
+}
+
+/// Draws the marks that the viewer doesn't draw itself.
+void paintMarks(
+  Canvas canvas,
+  Rect pageRect,
+  PdfPage page,
+  List<TextMark> marks,
+) {
+  for (final mark in marks) {
+    if (mark.shown || mark.page != page.pageNumber) continue;
+    final color = Color(0xFF000000 | mark.kind.color);
+    for (final (left, bottom, right, top) in mark.rects) {
+      final rect = PdfRect(
+        left,
+        top,
+        right,
+        bottom,
+      ).toRectInDocument(page: page, pageRect: pageRect);
+      switch (mark.kind) {
+        case MarkKind.highlight:
+          canvas.drawRect(
+            rect,
+            Paint()
+              ..color = color
+              ..blendMode = BlendMode.multiply,
+          );
+        case MarkKind.underline:
+          canvas.drawLine(
+            rect.bottomLeft,
+            rect.bottomRight,
+            Paint()
+              ..color = color
+              ..strokeWidth = math.max(1, rect.height / 14),
+          );
+        case MarkKind.note:
+          final sign = RRect.fromRectAndRadius(
+            rect,
+            Radius.circular(rect.width / 6),
+          );
+          canvas.drawRRect(sign, Paint()..color = color);
+          final line = Paint()
+            ..color = const Color(0xFF333333)
+            ..strokeWidth = rect.height / 14;
+          for (final y in [.3, .5, .7]) {
+            canvas.drawLine(
+              Offset(rect.left + rect.width * .2, rect.top + rect.height * y),
+              Offset(rect.right - rect.width * .2, rect.top + rect.height * y),
+              line,
+            );
+          }
+      }
+    }
+  }
+}
+
+/// The mark at [point] of a page, or null. Notes lie on top.
+TextMark? markAt(Iterable<TextMark> marks, int page, PdfPoint point) {
+  TextMark? found;
+  for (final mark in marks) {
+    if (mark.page != page) continue;
+    final note = mark.kind == MarkKind.note;
+    if (found != null && !note) continue;
+    if (mark.rects.any((rect) => _holds(rect, point, note ? 4 : 1))) {
+      found = mark;
+    }
+  }
+  return found;
+}
+
+bool _holds(MarkRect rect, PdfPoint point, double margin) {
+  final (left, bottom, right, top) = rect;
+  return point.x >= left - margin &&
+      point.x <= right + margin &&
+      point.y >= bottom - margin &&
+      point.y <= top + margin;
+}

@@ -5,7 +5,9 @@ import 'package:pdfrx/pdfrx.dart';
 
 import '../bookmarks/android_documents.dart';
 import '../bookmarks/bookmark_move_engine.dart';
+import '../bookmarks/outline_diff.dart';
 import '../markup/markup_controller.dart';
+import '../markup/text_marks.dart';
 import '../navigation/reading_history.dart';
 import '../reader/bookmark_tree_state.dart';
 import '../reader/view_mode.dart';
@@ -41,19 +43,15 @@ enum DocumentSaveState {
   externallyModified,
 }
 
-/// Structural undo/redo snapshot owned by a [DocumentSession].
+/// Undo/redo snapshot owned by a [DocumentSession]. What it changes in the PDF is found by
+/// comparing it with the saved bookmarks, so it stays valid after a save.
 class BookmarkHistoryEntry {
   const BookmarkHistoryEntry({
     required this.tree,
-    required this.pendingSteps,
-    required this.pendingDestinationEdits,
     required this.bookmarkOverrides,
   });
 
   final List<BookmarkMoveNode<PdfOutlineNode>> tree;
-  final List<OutlineStep> pendingSteps;
-  final Map<String, ({List<int> path, int page, String title})>
-  pendingDestinationEdits;
   final Map<String, int> bookmarkOverrides;
 }
 
@@ -118,6 +116,13 @@ class DocumentSession {
 
   List<PdfOutlineNode> outline = <PdfOutlineNode>[];
   List<BookmarkMoveNode<PdfOutlineNode>> bookmarkTree = const [];
+
+  /// The bookmarks in the PDF, with the ids of [bookmarkTree].
+  List<BookmarkNode>? savedTree;
+
+  /// Highlights, underlines and notes, and those that the next save removes from the PDF.
+  List<TextMark> marks = [];
+  List<TextMark> removedMarks = [];
   final List<OutlineStep> pendingOutlineSteps = <OutlineStep>[];
   final List<BookmarkHistoryEntry> bookmarkUndoStack = <BookmarkHistoryEntry>[];
   final List<BookmarkHistoryEntry> bookmarkRedoStack = <BookmarkHistoryEntry>[];
@@ -136,7 +141,10 @@ class DocumentSession {
   DateTime lastActiveAt;
 
   bool get hasPendingBookmarkEdits =>
-      pendingDestinationEdits.isNotEmpty || pendingOutlineSteps.isNotEmpty;
+      pendingDestinationEdits.isNotEmpty ||
+      pendingOutlineSteps.isNotEmpty ||
+      removedMarks.isNotEmpty ||
+      marks.any((mark) => !mark.stored);
 
   void syncSaveState() {
     if (saveState == DocumentSaveState.saving) return;
