@@ -256,7 +256,7 @@ extension _ScreenDocuments on _ReaderScreenState {
       }
       final files = await FilePicker.pickFiles(
         type: FileType.custom,
-        allowedExtensions: ['pdf'],
+        allowedExtensions: readableExtensions,
       );
       if (files.isEmpty) return;
       final file = files.first;
@@ -276,7 +276,7 @@ extension _ScreenDocuments on _ReaderScreenState {
       await _applyDocument(path: path, name: file.name);
     } catch (error) {
       notice(
-        'Unable to open this PDF: $error',
+        'Unable to open this file: $error',
         kind: ReadoraNotificationKind.error,
       );
     }
@@ -637,6 +637,11 @@ extension _ScreenDocuments on _ReaderScreenState {
     bool silentNotice = false,
     required String name,
   }) async {
+    if (path != null && await _isBook(path, name)) {
+      await _openBook(path, uri, name, fileSizeBytes);
+      return;
+    }
+    _closeBook();
     final openWatch = Stopwatch()..start();
     _covers.pause();
     await _settleSaves();
@@ -1003,7 +1008,7 @@ extension _ScreenDocuments on _ReaderScreenState {
       } else {
         final files = await FilePicker.pickFiles(
           type: FileType.custom,
-          allowedExtensions: ['pdf'],
+          allowedExtensions: readableExtensions,
         );
         if (files.isEmpty) return;
         final path = files.first.path;

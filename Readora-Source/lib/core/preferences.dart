@@ -159,6 +159,22 @@ class Preferences extends ChangeNotifier {
 
   void clearSearches() => _set('searches', const <String>[]);
 
+  // Books that are not PDFs
+  static const double normalBookSize = 18;
+  double get bookSize =>
+      _get<num>('book_size', normalBookSize).toDouble().clamp(12, 40);
+  set bookSize(double value) => _set('book_size', value);
+  double get bookLines =>
+      _get<num>('book_lines', 1.6).toDouble().clamp(1.1, 2.4);
+  set bookLines(double value) => _set('book_lines', value);
+  double get bookWidth =>
+      _get<num>('book_width', 760).toDouble().clamp(360, 1400);
+  set bookWidth(double value) => _set('book_width', value);
+  bool get bookSerif => _get('book_serif', false);
+  set bookSerif(bool value) => _set('book_serif', value);
+  int get bookColor => _get('book_color', 0xFFD100);
+  set bookColor(int value) => _set('book_color', value);
+
   // Library
   String get librarySort => _get('library_sort', 'recent');
   set librarySort(String value) => _set('library_sort', value);

@@ -9,6 +9,7 @@ import 'package:flutter/painting.dart' show FileImage;
 import 'package:path_provider/path_provider.dart';
 import 'package:pdfrx/pdfrx.dart';
 
+import '../book/book.dart';
 import '../platform/device.dart';
 
 /// Small pictures of first pages for the library. They are kept in the cache of the app. PDFs
@@ -123,7 +124,7 @@ class Covers extends ChangeNotifier {
     if (_known.contains(name)) {
       return File('${folder.path}${Platform.pathSeparator}$name');
     }
-    if (id.startsWith('file:') && _tried.add(id)) {
+    if (id.startsWith('file:') && !isBook(id) && _tried.add(id)) {
       _wanted.add(id);
       unawaited(_work());
     }
@@ -186,6 +187,31 @@ class Covers extends ChangeNotifier {
     image.dispose();
     if (data == null) return;
     await File('${folder.path}${Platform.pathSeparator}$name').writeAsBytes(
+      data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+    );
+    _known.add(name);
+    if (!_disposed) notifyListeners();
+  }
+
+  /// Makes the cover of a book from one of its pictures, unless there is one.
+  Future<void> makeFrom(String id, Picture picture) async {
+    await _load();
+    final name = _nameOf(id);
+    if (_known.contains(name)) return;
+    final codec = await ui.instantiateImageCodec(
+      await picture.load(),
+      targetWidth: _width.round(),
+    );
+    final ui.Image image;
+    try {
+      image = (await codec.getNextFrame()).image;
+    } finally {
+      codec.dispose();
+    }
+    final data = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    if (data == null) return;
+    await File('${_folder!.path}${Platform.pathSeparator}$name').writeAsBytes(
       data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
     );
     _known.add(name);

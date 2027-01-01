@@ -1436,7 +1436,7 @@ extension _ScreenView on _ReaderScreenState {
           icon: Icons.tune,
         ),
         GlassIconButton(
-          tooltip: 'Open PDF',
+          tooltip: 'Open a file',
           onPressed: open,
           icon: Icons.folder_open_outlined,
         ),

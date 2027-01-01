@@ -227,7 +227,8 @@ class MainActivity : FlutterActivity() {
                         startActivityForResult(
                             Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                                 addCategory(Intent.CATEGORY_OPENABLE)
-                                type = "application/pdf"
+                                type = "*/*"
+                                putExtra(Intent.EXTRA_MIME_TYPES, READABLE_TYPES)
                                 addFlags(
                                     Intent.FLAG_GRANT_READ_URI_PERMISSION or
                                         Intent.FLAG_GRANT_WRITE_URI_PERMISSION or
@@ -459,9 +460,9 @@ class MainActivity : FlutterActivity() {
                 val name = if (nameCol >= 0 && !cursor.isNull(nameCol)) cursor.getString(nameCol) else docId
                 val mime = if (mimeCol >= 0 && !cursor.isNull(mimeCol)) cursor.getString(mimeCol) else ""
                 val isDir = mime == DocumentsContract.Document.MIME_TYPE_DIR
-                val isPdf = mime.equals("application/pdf", ignoreCase = true) ||
-                    name.lowercase().endsWith(".pdf")
-                if (!isDir && !isPdf) continue
+                val isReadable = mime.equals("application/pdf", ignoreCase = true) ||
+                    name.substringAfterLast('.', "").lowercase() in READABLE_ENDINGS
+                if (!isDir && !isReadable) continue
                 val size = if (sizeCol >= 0 && !cursor.isNull(sizeCol)) cursor.getLong(sizeCol) else null
                 val modified = if (modCol >= 0 && !cursor.isNull(modCol)) cursor.getLong(modCol) else null
                 val itemUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)
@@ -965,6 +966,33 @@ class MainActivity : FlutterActivity() {
     }
 
     private companion object {
+        /** What the document picker offers. Android knows many books only as plain bytes. */
+        private val READABLE_TYPES = arrayOf(
+            "application/pdf",
+            "application/epub+zip",
+            "application/x-mobipocket-ebook",
+            "application/vnd.amazon.ebook",
+            "application/vnd.amazon.mobi8-ebook",
+            "application/x-fictionbook+xml",
+            "application/vnd.comicbook+zip",
+            "application/x-cbz",
+            "application/rtf",
+            "text/rtf",
+            "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            "application/vnd.oasis.opendocument.text",
+            "text/plain",
+            "text/markdown",
+            "text/html",
+            "application/xhtml+xml",
+            "application/octet-stream",
+        )
+
+        /** The same as in lib/book/book.dart. */
+        private val READABLE_ENDINGS = setOf(
+            "pdf", "epub", "mobi", "azw", "azw3", "prc", "pdb", "fb2", "fbz", "cbz", "cbt", "cbr",
+            "docx", "odt", "rtf", "txt", "md", "markdown", "html", "htm", "xhtml",
+        )
+
         const val REQUEST_OPEN_DOCUMENT = 7700
         const val REQUEST_SAVE_AS = 7701
         const val REQUEST_OPEN_TREE = 7702

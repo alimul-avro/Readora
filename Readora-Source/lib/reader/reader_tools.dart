@@ -850,7 +850,7 @@ extension _ReaderTools on _ReaderScreenState {
     if (!mounted) return;
     final found = await showLibrarySearch(context, [
       for (final row in libraryRows)
-        if (row['missing'] != 1)
+        if (row['missing'] != 1 && !isBook(row['name'] as String? ?? ''))
           if (Uri.tryParse(row['id'] as String? ?? '') case final uri?)
             if (uri.scheme == 'file' || uri.scheme == 'content')
               (
@@ -1074,10 +1074,7 @@ extension _ReaderTools on _ReaderScreenState {
   /// The tools for the short menu: those used most, and some good ones in the beginning.
   List<ReaderMenuAction> _favoriteTools() {
     final use = _prefs.toolUse;
-    final tools = {
-      for (final tool in _tools())
-        if (tool.shortcut case final shortcut?) shortcut: tool,
-    };
+    final tools = {for (final tool in _tools()) ?tool.shortcut: tool};
     final used = [
       for (final shortcut in tools.keys)
         if ((use[shortcut.name] ?? 0) > 0) shortcut,

@@ -149,7 +149,7 @@ void main() {
       await Directory('${tempDir.path}${Platform.pathSeparator}Sub').create();
       await File('${tempDir.path}${Platform.pathSeparator}Alpha.pdf')
           .writeAsBytes([1, 2, 3]);
-      await File('${tempDir.path}${Platform.pathSeparator}notes.txt')
+      await File('${tempDir.path}${Platform.pathSeparator}notes.xyz')
           .writeAsString('ignore me');
 
       const service = ExplorerService();

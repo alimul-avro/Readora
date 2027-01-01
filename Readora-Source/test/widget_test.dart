@@ -34,7 +34,7 @@ void main() {
     );
     expect(find.text('Library'), findsOneWidget);
     expect(find.textContaining('No recent documents yet'), findsOneWidget);
-    await tester.tap(find.byTooltip('Open a PDF'));
+    await tester.tap(find.byTooltip('Open a PDF or a book'));
     expect(opened, isTrue);
   });
 

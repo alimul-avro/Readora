@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../book/book.dart';
 import '../ui/liquid_glass.dart';
 import 'explorer_service.dart';
 
@@ -415,7 +416,7 @@ class _MiniExplorerPanelState extends State<MiniExplorerPanel>
       items: [
         PopupMenuItem(
           value: 'open',
-          child: Text(entry.isDirectory ? 'Open folder' : 'Open PDF'),
+          child: Text(entry.isDirectory ? 'Open folder' : 'Open'),
         ),
         if (!entry.isDirectory &&
             Platform.isWindows &&
@@ -441,7 +442,7 @@ class _MiniExplorerPanelState extends State<MiniExplorerPanel>
 
   Widget _buildSortButton(BuildContext context) =>
       PopupMenuButton<ExplorerSortOrder>(
-        tooltip: 'Sort folders and PDFs',
+        tooltip: 'Sort folders and files',
         icon: const Icon(Icons.sort_rounded, size: 16),
         padding: EdgeInsets.zero,
         constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
@@ -661,7 +662,7 @@ class _MiniExplorerPanelState extends State<MiniExplorerPanel>
               onChanged: (v) => setState(() => _query = v),
               decoration: InputDecoration(
                 isDense: true,
-                hintText: 'Filter folders and PDFs',
+                hintText: 'Filter folders and files',
                 prefixIcon: const Icon(Icons.search, size: 16),
                 suffixIcon: _query.isEmpty
                     ? null
@@ -738,8 +739,8 @@ class _MiniExplorerPanelState extends State<MiniExplorerPanel>
                           const SizedBox(height: 10),
                           Text(
                             Platform.isAndroid
-                                ? 'Authorize a folder via Android SAF to browse PDFs directly inside Readora.'
-                                : 'Select a drive or folder above to browse PDFs.',
+                                ? 'Authorize a folder via Android SAF to browse its PDFs and books inside Readora.'
+                                : 'Select a drive or folder above to browse PDFs and books.',
                             textAlign: TextAlign.center,
                             style: TextStyle(
                               fontSize: 12.5,
@@ -762,8 +763,8 @@ class _MiniExplorerPanelState extends State<MiniExplorerPanel>
                 ? Center(
                     child: Text(
                       _query.isEmpty
-                          ? 'No subfolders or PDFs in this folder.'
-                          : 'No matching folders or PDFs.',
+                          ? 'No subfolders, PDFs or books in this folder.'
+                          : 'No matching folders or files.',
                       style: TextStyle(
                         fontSize: 12.5,
                         color: scheme.onSurfaceVariant,
@@ -781,7 +782,10 @@ class _MiniExplorerPanelState extends State<MiniExplorerPanel>
                       );
                       final dateText = _formatDate(entry.modifiedAt);
                       final subtitle = [
-                        if (entry.isDirectory) 'Folder' else 'PDF',
+                        if (entry.isDirectory)
+                          'Folder'
+                        else
+                          extensionOf(entry.name).toUpperCase(),
                         if (sizeText.isNotEmpty) sizeText,
                         if (dateText.isNotEmpty) dateText,
                       ].join(' · ');
@@ -808,6 +812,8 @@ class _MiniExplorerPanelState extends State<MiniExplorerPanel>
                           leading: Icon(
                             entry.isDirectory
                                 ? Icons.folder_rounded
+                                : isBook(entry.name)
+                                ? Icons.menu_book_rounded
                                 : Icons.picture_as_pdf_rounded,
                             size: 20,
                             color: entry.isDirectory

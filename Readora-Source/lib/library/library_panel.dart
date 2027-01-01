@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../book/book.dart';
 import '../core/fold_text.dart';
 import '../core/preferences.dart';
 import '../ui/brand_logo.dart';
@@ -161,6 +162,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
 
   String pageLabel(Map<String, Object?> row) {
     final page = (row['page'] as int?) ?? 1;
+    if (isBook(nameOf(row))) return '$page % read';
     final pages = (row['page_count'] as int?) ?? 0;
     return pages > 0 ? 'Page $page of $pages' : 'Page $page';
   }
@@ -172,7 +174,11 @@ class _LibraryPanelState extends State<LibraryPanel> {
     final File? cover = missing(row) ? null : widget.covers?.of(idOf(row));
     final sign = Center(
       child: Icon(
-        pinned(row) ? Icons.push_pin : Icons.picture_as_pdf_outlined,
+        pinned(row)
+            ? Icons.push_pin
+            : isBook(nameOf(row))
+            ? Icons.menu_book
+            : Icons.picture_as_pdf_outlined,
         size: 20,
         color: color,
       ),
@@ -358,7 +364,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
                       ),
                     ),
                     GlassIconButton(
-                      tooltip: 'Open a PDF',
+                      tooltip: 'Open a PDF or a book',
                       onPressed: widget.onOpenPicker,
                       icon: Icons.add,
                       selected: true,
@@ -447,7 +453,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
             const SizedBox(height: 16),
             Text(
               widget.documents.isEmpty
-                  ? 'No recent documents yet.\nOpen a PDF to add it here.'
+                  ? 'No recent documents yet.\nOpen a PDF or another book to add it here.'
                   : 'No documents match this search.',
               textAlign: TextAlign.center,
               style: TextStyle(
@@ -461,7 +467,7 @@ class _LibraryPanelState extends State<LibraryPanel> {
               FilledButton.icon(
                 onPressed: widget.onOpenPicker,
                 icon: const Icon(Icons.folder_open_outlined),
-                label: const Text('Open PDF'),
+                label: const Text('Open a file'),
               ),
             ],
           ],

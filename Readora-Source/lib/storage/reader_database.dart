@@ -241,6 +241,12 @@ class ReaderDatabase extends GeneratedDatabase {
     [pages, size, content, id],
   );
 
+  /// Keeps how much of a book was read, in percent.
+  Future<void> savePercent(String id, int percent) => customStatement(
+    'UPDATE documents SET page=?,page_count=100 WHERE id=?',
+    [percent.clamp(1, 100), id],
+  );
+
   Future<bool> knows(String id) async => (await customSelect(
     'SELECT 1 FROM documents WHERE id=?',
     variables: [Variable.withString(id)],

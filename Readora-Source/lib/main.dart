@@ -14,6 +14,10 @@ import 'package:drift_flutter/drift_flutter.dart';
 import 'package:pdfrx/pdfrx.dart';
 import 'package:window_manager/window_manager.dart';
 
+import 'book/book.dart';
+import 'book/book_formats.dart';
+import 'book/book_notes.dart';
+import 'book/book_screen.dart';
 import 'bookmarks/android_documents.dart';
 import 'bookmarks/bookmark_destinations.dart';
 import 'bookmarks/bookmark_move_engine.dart';
@@ -89,6 +93,7 @@ import 'workspace/work_journal.dart';
 import 'workspace/workspace_layout.dart';
 
 part 'reader/reader_tools.dart';
+part 'reader/screen/books.dart';
 part 'reader/screen/care.dart';
 part 'reader/screen/settings.dart';
 part 'reader/screen/documents.dart';
@@ -416,6 +421,9 @@ class _ReaderScreenState extends State<ReaderScreen>
   bool _activeReadOnly = false;
   bool _searchCaseSensitive = false;
   bool _resultsShown = false;
+
+  /// The open book that isn't a PDF. It lies above everything else.
+  Route<void>? _bookRoute;
 
   /// The text of the page, for a screen reader.
   String _spokenPage = '';

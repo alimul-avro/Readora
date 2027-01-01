@@ -16,7 +16,7 @@ enum ShortcutGroup {
 
 /// Everything that a key can do in Readora.
 enum ReaderShortcutAction {
-  openFile('Open a PDF', ShortcutGroup.files, allowInLibrary: true),
+  openFile('Open a PDF or a book', ShortcutGroup.files, allowInLibrary: true),
   save('Save', ShortcutGroup.files),
   saveCopy('Save a copy', ShortcutGroup.files),
   print('Print', ShortcutGroup.files),

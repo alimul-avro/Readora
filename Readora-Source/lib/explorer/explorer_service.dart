@@ -1,6 +1,8 @@
 import 'dart:convert';
 import 'dart:io';
 
+import '../book/book.dart';
+
 import '../bookmarks/android_documents.dart';
 
 /// Represents a folder or PDF entry displayed in Readora's Mini Explorer.
@@ -416,7 +418,7 @@ class ExplorerService {
               modifiedAt: stat.modified,
             ),
           );
-        } else if (entity is File && name.toLowerCase().endsWith('.pdf')) {
+        } else if (entity is File && isReadable(name)) {
           final stat = await entity.stat();
           entries.add(
             ExplorerEntry(
