@@ -30,6 +30,17 @@ List<BookmarkNode> withPages(
     ),
 ];
 
+/// A place in the PDF, or the whole page.
+PdfDest destAt(int page, double? top) => top == null
+    ? PdfDest(page, PdfDestCommand.fit, null)
+    : PdfDest(page, PdfDestCommand.xyz, [null, top, null]);
+
+double? topOf(PdfDest? dest) => switch (dest) {
+  PdfDest(command: PdfDestCommand.xyz, params: [_, final double top, ...]) =>
+    top,
+  _ => null,
+};
+
 /// The [colors] of the bookmarks in the PDF by id, for those of [tree] that have none yet. They
 /// come from another reader than the bookmarks, so both must agree.
 Map<String, int> colorsById(List<BookmarkNode> tree, List<Object?> colors) {
@@ -162,11 +173,12 @@ OutlineDiff diffOutline(
       var dest = node.payload.dest;
       if (item == null) {
         final page = anyPageOf(node) ?? 1;
-        steps.add(OutlineAddStep(parent.path, node.title, page - 1));
+        final top = pages[node.id] == null ? topOf(node.payload.dest) : null;
+        steps.add(OutlineAddStep(parent.path, node.title, page - 1, top));
         item = items[node.id] = _Item(node.id, node.title, null, parent);
         siblings.add(item);
         if (siblings.length - 1 != index) move(item, parent, index);
-        dest = PdfDest(page, PdfDestCommand.fit, null);
+        dest = destAt(page, top);
       } else {
         if (index >= siblings.length || siblings[index] != item) {
           if (index + 1 < siblings.length && siblings[index + 1] == item) {

@@ -354,8 +354,13 @@ extension _ScreenView on _ReaderScreenState {
       onCutIdsChanged: (next) => _update(() => _cutBookmarkIds = next),
       onInvalidMoveFeedback: notice,
       onNavigate: openOutline,
-      onCommand: (action, path, title, stableId) =>
-          editOutline(action, path: path, initial: title, stableId: stableId),
+      onCommand: (action, path, title, stableId) => editOutline(
+        action == 'renamed' ? 'rename' : action,
+        path: path,
+        initial: title,
+        stableId: stableId,
+        quick: action == 'renamed',
+      ),
       onAdd: () => editOutline('add'),
       onClose: () async => _collapseBookmarkPanelToBubble(),
       onDock: (dock) => _setLayout(layout.copyWith(dock: dock)),
@@ -1410,6 +1415,10 @@ extension _ScreenView on _ReaderScreenState {
         _toggleTimeLeft();
       case ReaderShortcutAction.bookmarkHeadings:
         unawaited(_bookmarkHeadings());
+      case ReaderShortcutAction.checkBookmarks:
+        unawaited(_checkBookmarks());
+      case ReaderShortcutAction.tidyPdf:
+        unawaited(_tidyPdf());
       case ReaderShortcutAction.bookmarkContents:
         unawaited(_bookmarkContents());
       case ReaderShortcutAction.importBookmarks:

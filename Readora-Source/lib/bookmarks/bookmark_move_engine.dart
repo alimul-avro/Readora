@@ -13,11 +13,14 @@ sealed class OutlineStep {
 
 /// Adds a bookmark as the last child of [parentPath], or at the top level when it is empty.
 class OutlineAddStep extends OutlineStep {
-  const OutlineAddStep(this.parentPath, this.title, this.pageIndex);
+  const OutlineAddStep(this.parentPath, this.title, this.pageIndex, [this.top]);
 
   final List<int> parentPath;
   final String title;
   final int pageIndex;
+
+  /// How far up on the page it opens, in points. Null for the whole page.
+  final double? top;
 }
 
 class OutlineRenameStep extends OutlineStep {

@@ -952,6 +952,7 @@ extension _ReaderTools on _ReaderScreenState {
         'Make from the contents page…',
         ReaderShortcutAction.bookmarkContents,
       ),
+      action('Check…', ReaderShortcutAction.checkBookmarks),
       action('Import…', ReaderShortcutAction.importBookmarks),
       action('Export…', ReaderShortcutAction.exportBookmarks),
       const ReaderMenuAction.heading('This PDF'),
@@ -960,6 +961,7 @@ extension _ReaderTools on _ReaderScreenState {
       action('Merge with others…', ReaderShortcutAction.mergePdfs),
       action('Split…', ReaderShortcutAction.splitPdf),
       action('Make smaller…', ReaderShortcutAction.shrinkPdf),
+      action('Tidy', ReaderShortcutAction.tidyPdf),
       action(
         _password.isEmpty ? 'Protect with a password…' : 'Change the password…',
         ReaderShortcutAction.password,

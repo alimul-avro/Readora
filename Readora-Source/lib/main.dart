@@ -53,6 +53,7 @@ import 'platform/device.dart';
 import 'platform/document_activation.dart';
 import 'platform/windows_print.dart';
 import 'reader/auto_scroll.dart';
+import 'reader/bookmark_check.dart';
 import 'reader/bookmark_panel.dart';
 import 'reader/bookmark_tree_state.dart';
 import 'reader/crop_margins.dart';

@@ -317,6 +317,9 @@ extension _ScreenBookmarks on _ReaderScreenState {
   ) async {
     if (busy || !hasDocument || _bookmarkTree.isEmpty) return;
     if (action == 'color') return _colorBookmarks(sourceId);
+    if (action == 'sortInside' || action == 'sortLevel') {
+      return _sortBookmarks(sourceId, inside: action == 'sortInside');
+    }
     try {
       final result = switch (action) {
         'up' => BookmarkMoveEngine.moveUp(_bookmarkTree, sourceId),
@@ -335,6 +338,76 @@ extension _ScreenBookmarks on _ReaderScreenState {
     } catch (_) {
       notice('Bookmark could not be moved.');
     }
+  }
+
+  /// Shows [tree] as one step that can be undone.
+  Future<bool> _replaceBookmarks(List<BookmarkNode> Function() tree) async {
+    try {
+      await _ensureEditable();
+    } catch (error) {
+      notice('${_problem(error)} Nothing was changed.');
+      return false;
+    }
+    if (!mounted) return false;
+    _recordBookmarkUndo();
+    _update(() => _showBookmarks(tree(), _bookmarkOverrides));
+    _scheduleAutoSave();
+    unawaited(_syncWindowTitle());
+    return true;
+  }
+
+  Future<void> _sortBookmarks(String id, {required bool inside}) async {
+    List<BookmarkNode> sort(List<BookmarkNode> nodes) {
+      final here = nodes.any((node) => node.id == id);
+      if (here && !inside) return sortedByPage(nodes, _pageOfBookmark);
+      return [
+        for (final node in nodes)
+          node.id == id
+              ? node.copyWith(
+                  children: sortedByPage(node.children, _pageOfBookmark),
+                )
+              : node.copyWith(children: here ? null : sort(node.children)),
+      ];
+    }
+
+    if (await _replaceBookmarks(() => sort(_bookmarkTree))) {
+      notice(
+        'Sorted by page.',
+        actionLabel: 'Undo',
+        onAction: _undoBookmarkMove,
+      );
+    }
+  }
+
+  Future<void> _checkBookmarks() async {
+    if (!hasDocument || _savedTree == null) return;
+    final faults = findBookmarkFaults(_bookmarkTree, count, _pageOfBookmark);
+    if (faults.isEmpty) {
+      notice('All bookmarks are fine.');
+      return;
+    }
+    final ids = await showBookmarkCheck(context, faults);
+    if (ids == null || !mounted) return;
+    if (await _replaceBookmarks(() => withoutBookmarks(_bookmarkTree, ids))) {
+      notice(
+        ids.length == 1
+            ? 'Bookmark deleted.'
+            : '${ids.length} bookmarks deleted.',
+        actionLabel: 'Undo',
+        onAction: _undoBookmarkMove,
+      );
+    }
+  }
+
+  /// How far up on [page] the window starts, in points, or null when it shows the page from its
+  /// top or doesn't show it at the top of the window.
+  double? _topOnPage(int page) {
+    final pdfPage = controller.document.pages[page - 1];
+    if (pdfPage.rotation != PdfPageRotation.none) return null;
+    final rect = controller.layout.pageLayouts[page - 1];
+    final down = (controller.visibleRect.top - rect.top) / rect.height;
+    if (!down.isFinite || down < .04 || down >= 1) return null;
+    return (pdfPage.height * (1 - down)).roundToDouble();
   }
 
   void _undoBookmarkMove() =>
@@ -459,7 +532,7 @@ extension _ScreenBookmarks on _ReaderScreenState {
     final livePage = onPage ?? controller.pageNumber ?? page;
     String? title;
     String? added;
-    if (quick && action == 'add') {
+    if (quick && (action == 'add' || action == 'rename')) {
       title = initial;
     } else if (action == 'add' || action == 'rename') {
       title = await askText(
@@ -500,7 +573,8 @@ extension _ScreenBookmarks on _ReaderScreenState {
       switch (action) {
         case 'add':
           final parent = path ?? const <int>[];
-          step = OutlineAddStep(parent, title!, livePage - 1);
+          final top = onPage == null ? _topOnPage(livePage) : null;
+          step = OutlineAddStep(parent, title!, livePage - 1, top);
           tree = BookmarkMoveEngine.add(
             _bookmarkTree,
             parent,
@@ -510,7 +584,7 @@ extension _ScreenBookmarks on _ReaderScreenState {
               title: title,
               payload: PdfOutlineNode(
                 title: title,
-                dest: PdfDest(livePage, PdfDestCommand.fit, null),
+                dest: destAt(livePage, top),
                 children: const [],
               ),
               children: const [],

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
@@ -12,6 +13,7 @@ import 'reader_shortcuts.dart';
 
 import '../bookmarks/bookmark_destinations.dart';
 import '../bookmarks/bookmark_move_engine.dart';
+import '../core/fold_text.dart';
 import '../ui/liquid_glass.dart';
 import '../workspace/workspace_layout.dart';
 import 'bookmark_tree_state.dart';
@@ -99,9 +101,13 @@ class _VisibleBookmarkRow {
     required this.depth,
     required this.siblingCount,
     required this.expanded,
+    this.trail,
   });
 
   final BookmarkMoveNode<PdfOutlineNode> node;
+
+  /// What a bookmark that the filter found is in. Null without a filter.
+  final String? trail;
   final List<int> path;
   final int depth;
   final int siblingCount;
@@ -251,6 +257,23 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
   final TextEditingController _filterCtrl = TextEditingController();
   String _filterQuery = '';
 
+  /// The titles without capitals and accents, by id, for the filter.
+  Map<String, String> _foldedTitles = const {};
+  Object? _foldedFor;
+
+  /// The last bookmark that starts at or before the current page, and what it is in.
+  String? _hereId;
+  Set<String> _herePath = const {};
+
+  /// The bookmark that the arrow keys are at.
+  final FocusNode _listFocus = FocusNode(debugLabel: 'Bookmarks');
+  String? _cursorId;
+  bool _movedByKeys = false;
+
+  String? _renamingId;
+  final TextEditingController _renameCtrl = TextEditingController();
+  final FocusNode _renameFocus = FocusNode();
+
   // Controlled pointer-based drag state machine (zero gesture-arena conflicts).
   int? _activePointerId;
   Offset? _pointerDownPosition;
@@ -302,12 +325,29 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
         pageCount: widget.pageCount > 0 ? widget.pageCount : 1000000,
       );
 
-  bool _subtreeHasPage(BookmarkMoveNode<PdfOutlineNode> node, int page) {
-    if (_effectivePage(node) == page) return true;
-    for (final child in node.children) {
-      if (_subtreeHasPage(child, page)) return true;
+  void _findHere() {
+    String? id;
+    var best = 0;
+    final above = <String>[];
+    var path = const <String>{};
+    void look(List<BookmarkMoveNode<PdfOutlineNode>> nodes) {
+      for (final node in nodes) {
+        above.add(node.id);
+        final page = _effectivePage(node);
+        // Of several on one page, the first is the chapter that it starts with.
+        if (page != null && page <= widget.currentPage && page > best) {
+          best = page;
+          id = node.id;
+          path = above.toSet();
+        }
+        look(node.children);
+        above.removeLast();
+      }
     }
-    return false;
+
+    look(_tree);
+    _hereId = id;
+    _herePath = path;
   }
 
   List<OutlineNodeIdentity> _toIdentity(List<PdfOutlineNode> nodes) => nodes
@@ -341,17 +381,47 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
 
   void _rebuildVisibleRows() {
     _tree = widget.bookmarkTree ?? _deriveTree(widget.outline);
+    _findHere();
     final rows = <_VisibleBookmarkRow>[];
-    final activeIds = <String>{};
-    final query = _filterQuery.trim().toLowerCase();
-
-    bool subtreeMatches(BookmarkMoveNode<PdfOutlineNode> node) {
-      if (query.isEmpty) return true;
-      if (node.title.toLowerCase().contains(query)) return true;
-      for (final child in node.children) {
-        if (subtreeMatches(child)) return true;
+    final query = foldText(_filterQuery.trim()).text;
+    if (query.isNotEmpty && !identical(_foldedFor, _tree)) {
+      final titles = <String, String>{};
+      void fold(List<BookmarkMoveNode<PdfOutlineNode>> nodes) {
+        for (final node in nodes) {
+          titles[node.id] = foldText(node.title).text;
+          fold(node.children);
+        }
       }
-      return false;
+
+      fold(_tree);
+      _foldedTitles = titles;
+      _foldedFor = _tree;
+    }
+    void find(
+      List<BookmarkMoveNode<PdfOutlineNode>> nodes,
+      List<int> prefix,
+      String trail,
+    ) {
+      for (final (i, node) in nodes.indexed) {
+        final path = [...prefix, i];
+        if (_foldedTitles[node.id]!.contains(query)) {
+          rows.add(
+            _VisibleBookmarkRow(
+              node: node,
+              path: path,
+              depth: prefix.length,
+              siblingCount: nodes.length,
+              expanded: false,
+              trail: trail,
+            ),
+          );
+        }
+        find(
+          node.children,
+          path,
+          trail.isEmpty ? node.title : '$trail › ${node.title}',
+        );
+      }
     }
 
     void walk(
@@ -361,15 +431,11 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
     ) {
       for (var i = 0; i < nodes.length; i++) {
         final node = nodes[i];
-        activeIds.add(node.id);
-        _rowKeys.putIfAbsent(node.id, GlobalKey.new);
-        if (!subtreeMatches(node)) continue;
         final path = [...prefix, i];
-        final defaultOpen =
-            depth == 0 || _subtreeHasPage(node, widget.currentPage);
-        final open = query.isNotEmpty
-            ? true
-            : _treeState.isExpanded(node.id, defaultExpanded: defaultOpen);
+        final open = _treeState.isExpanded(
+          node.id,
+          defaultExpanded: depth == 0 || _herePath.contains(node.id),
+        );
         rows.add(
           _VisibleBookmarkRow(
             node: node,
@@ -385,10 +451,174 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
       }
     }
 
-    walk(_tree, const [], 0);
-    _rowKeys.removeWhere((id, _) => !activeIds.contains(id));
+    if (query.isEmpty) {
+      walk(_tree, const [], 0);
+    } else {
+      find(_tree, const [], '');
+    }
+    final shown = {for (final row in rows) row.node.id};
+    _rowKeys.removeWhere((id, _) => !shown.contains(id));
     _visibleRows = rows;
   }
+
+  /// Scrolls to the current chapter, or to the closed branch that it is in.
+  void _showHere() {
+    if (_isDragging || _renamingId != null || _filterQuery.isNotEmpty) return;
+    final index = _visibleRows.lastIndexWhere(
+      (row) => _herePath.contains(row.node.id),
+    );
+    if (index >= 0) _showRow(index);
+  }
+
+  void _showRow(int index, [int tries = 4]) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_scrollController.hasClients) return;
+      if (index >= _visibleRows.length) return;
+      final position = _scrollController.position;
+      final row = _rowKeys[_visibleRows[index].node.id]?.currentContext
+          ?.findRenderObject();
+      if (row == null) {
+        // It isn't built yet. Going to about where it is builds it.
+        if (tries == 0) return;
+        final length = position.maxScrollExtent + position.viewportDimension;
+        _scrollController.jumpTo(
+          (length * index / _visibleRows.length -
+                  position.viewportDimension * .4)
+              .clamp(0, position.maxScrollExtent),
+        );
+        _showRow(index, tries - 1);
+        return;
+      }
+      final viewport = RenderAbstractViewport.maybeOf(row);
+      if (viewport == null) return;
+      final top = viewport.getOffsetToReveal(row, 0).offset;
+      final bottom = viewport.getOffsetToReveal(row, 1).offset;
+      if (position.pixels <= top && position.pixels >= bottom) return;
+      final target = viewport
+          .getOffsetToReveal(row, .4)
+          .offset
+          .clamp(0.0, position.maxScrollExtent);
+      if (MediaQuery.disableAnimationsOf(context)) {
+        _scrollController.jumpTo(target);
+      } else {
+        unawaited(
+          _scrollController.animateTo(
+            target,
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOut,
+          ),
+        );
+      }
+    });
+  }
+
+  // Keys --------------------------------------------------------------------
+
+  KeyEventResult _onListKey(FocusNode node, KeyEvent event) {
+    if (event is KeyUpEvent || _renamingId != null || _visibleRows.isEmpty) {
+      return KeyEventResult.ignored;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isControlPressed ||
+        keyboard.isAltPressed ||
+        keyboard.isShiftPressed) {
+      return KeyEventResult.ignored;
+    }
+    final at = _visibleRows.indexWhere((row) => row.node.id == _cursorId);
+    final row = at < 0 ? null : _visibleRows[at];
+    switch (event.logicalKey) {
+      case LogicalKeyboardKey.arrowDown:
+        _moveCursor(at + 1);
+      case LogicalKeyboardKey.arrowUp:
+        _moveCursor(at < 0 ? 0 : at - 1);
+      case LogicalKeyboardKey.arrowRight when _movedByKeys && row != null:
+        if (row.node.children.isEmpty || row.trail != null) break;
+        row.expanded ? _moveCursor(at + 1) : _toggleBranch(row.node.id, false);
+      case LogicalKeyboardKey.arrowLeft when _movedByKeys && row != null:
+        if (row.expanded && row.node.children.isNotEmpty) {
+          _toggleBranch(row.node.id, true);
+        } else if (row.depth > 0 && row.trail == null) {
+          _moveCursor(
+            _visibleRows.lastIndexWhere((r) => r.depth < row.depth, at),
+          );
+        }
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.numpadEnter
+          when row != null && event is KeyDownEvent:
+        if (_effectivePage(row.node) != null) {
+          unawaited(widget.onNavigate(row.node.payload, row.path, row.node.id));
+        }
+      case LogicalKeyboardKey.f2 when row != null && !widget.busy:
+        _startRename(row);
+      case LogicalKeyboardKey.delete
+          when row != null && !widget.busy && event is KeyDownEvent:
+        unawaited(_handleMenuAction('delete', row));
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _moveCursor(int index) {
+    final next = index.clamp(0, _visibleRows.length - 1);
+    widget.onInteraction?.call();
+    setState(() {
+      _cursorId = _visibleRows[next].node.id;
+      _movedByKeys = true;
+    });
+    _selectionAnchorId = _cursorId;
+    _setSelectedIds({_cursorId!});
+    _showRow(next);
+  }
+
+  void _startRename(_VisibleBookmarkRow row) {
+    setState(() {
+      _renamingId = row.node.id;
+      _renameCtrl.value = TextEditingValue(
+        text: row.node.title,
+        selection: TextSelection(
+          baseOffset: 0,
+          extentOffset: row.node.title.length,
+        ),
+      );
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _renameFocus.requestFocus();
+    });
+  }
+
+  void _endRename(_VisibleBookmarkRow row, {required bool keep}) {
+    if (_renamingId != row.node.id) return;
+    setState(() => _renamingId = null);
+    if (_renameFocus.hasFocus) _listFocus.requestFocus();
+    final title = _renameCtrl.text.trim();
+    if (!keep || title.isEmpty || title == row.node.title) return;
+    unawaited(widget.onCommand('renamed', row.path, title, row.node.id));
+  }
+
+  Widget _renameField(_VisibleBookmarkRow row, TextStyle style) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: (_, event) {
+      if (event.logicalKey != LogicalKeyboardKey.escape) {
+        return KeyEventResult.ignored;
+      }
+      if (event is KeyDownEvent) _endRename(row, keep: false);
+      return KeyEventResult.handled;
+    },
+    onFocusChange: (focused) {
+      if (!focused) _endRename(row, keep: true);
+    },
+    child: TextField(
+      controller: _renameCtrl,
+      focusNode: _renameFocus,
+      style: style,
+      decoration: const InputDecoration(
+        isDense: true,
+        contentPadding: EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      ),
+      onSubmitted: (_) => _endRename(row, keep: true),
+    ),
+  );
 
   void _setAllExpanded(bool expand) {
     widget.onInteraction?.call();
@@ -430,11 +660,18 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
     _scrollController = ScrollController(
       initialScrollOffset: widget.initialScrollOffset,
     );
+    _listFocus.addListener(_focusChanged);
     _treeState = BookmarkTreeState(
       expanded: widget.initialTreeState?.expanded,
       collapsed: widget.initialTreeState?.collapsed,
     );
     _rebuildVisibleRows();
+    _showHere();
+  }
+
+  void _focusChanged() {
+    if (!_listFocus.hasFocus) _movedByKeys = false;
+    if (mounted) setState(() {});
   }
 
   @override
@@ -459,7 +696,9 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
           widget.destinationOverrides,
           oldWidget.destinationOverrides,
         )) {
+      final before = _hereId;
       _rebuildVisibleRows();
+      if (_hereId != before) _showHere();
     }
   }
 
@@ -470,6 +709,11 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
     _hoverTarget.dispose();
     _dragPointerPosition.dispose();
     _filterCtrl.dispose();
+    _listFocus
+      ..removeListener(_focusChanged)
+      ..dispose();
+    _renameCtrl.dispose();
+    _renameFocus.dispose();
     if (_scrollController.hasClients) {
       widget.onScrollOffsetChanged?.call(_scrollController.offset);
     }
@@ -821,6 +1065,9 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
     }
     if (_isDragging) return;
     widget.onInteraction?.call();
+    _cursorId = row.node.id;
+    _movedByKeys = false;
+    if (!_isTouchPlatform) _listFocus.requestFocus();
     final pressed = HardwareKeyboard.instance.logicalKeysPressed;
     final isCtrl =
         pressed.contains(LogicalKeyboardKey.controlLeft) ||
@@ -943,6 +1190,20 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
           ),
         ),
       ],
+      if (widget.onStructuralAction != null &&
+          (row.siblingCount > 1 || row.node.children.length > 1)) ...[
+        const PopupMenuDivider(),
+        if (row.node.children.length > 1)
+          const PopupMenuItem(
+            value: 'sortInside',
+            child: Text('Sort those inside by page'),
+          ),
+        if (row.siblingCount > 1)
+          const PopupMenuItem(
+            value: 'sortLevel',
+            child: Text('Sort this level by page'),
+          ),
+      ],
       const PopupMenuDivider(),
       const PopupMenuItem(value: 'delete', child: Text('Delete')),
     ];
@@ -951,6 +1212,10 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
   Future<void> _handleMenuAction(String action, _VisibleBookmarkRow row) async {
     widget.onInteraction?.call();
     switch (action) {
+      case 'rename':
+        _startRename(row);
+      case 'sortInside':
+      case 'sortLevel':
       case 'up':
       case 'down':
       case 'indent':
@@ -1473,129 +1738,145 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
       ],
     );
 
+    // Narrow panels get a second row, so that the title and the buttons all fit.
+    final twoRows = widget.compact || widget.width < 440;
+    final title = Expanded(
+      child: widget.floating
+          ? Tooltip(
+              message: 'Drag to move bookmarks panel',
+              child: MouseRegion(
+                cursor: SystemMouseCursors.grab,
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onPanUpdate: (details) {
+                    widget.onInteraction?.call();
+                    widget.onMove(details.delta);
+                  },
+                  onPanEnd: (_) => widget.onMoveEnd(),
+                  child: titleArea,
+                ),
+              ),
+            )
+          : titleArea,
+    );
+    final tools = [
+      if (widget.canUndoMove || widget.canRedoMove) ...[
+        GlassIconButton(
+          icon: Icons.undo,
+          tooltip: ReaderShortcuts.tooltip(
+            'Undo bookmark move',
+            ReaderShortcutAction.undoMarkup,
+          ),
+          size: 30,
+          iconSize: 16,
+          onPressed: widget.canUndoMove && !widget.busy
+              ? widget.onUndoMove
+              : null,
+        ),
+        GlassIconButton(
+          icon: Icons.redo,
+          tooltip: ReaderShortcuts.tooltip(
+            'Redo bookmark move',
+            ReaderShortcutAction.redoMarkup,
+          ),
+          size: 30,
+          iconSize: 16,
+          onPressed: widget.canRedoMove && !widget.busy
+              ? widget.onRedoMove
+              : null,
+        ),
+      ],
+      if (widget.onToggleDragAndDrop != null) ...[
+        GlassIconButton(
+          icon: Icons.swap_vert_rounded,
+          selected: widget.dragAndDropEnabled,
+          tooltip: widget.dragAndDropEnabled
+              ? 'Disable bookmark drag & drop'
+              : 'Enable bookmark drag & drop',
+          size: 32,
+          iconSize: 18,
+          onPressed: widget.busy
+              ? null
+              : () {
+                  widget.onInteraction?.call();
+                  widget.onToggleDragAndDrop!(!widget.dragAndDropEnabled);
+                },
+        ),
+        const SizedBox(width: 2),
+      ],
+      if (_tree.isNotEmpty)
+        GlassIconButton(
+          icon: _filterVisible ? Icons.filter_alt : Icons.search,
+          selected: _filterVisible || _filterQuery.isNotEmpty,
+          tooltip: _filterVisible ? 'Hide filter' : 'Filter bookmarks',
+          size: 30,
+          iconSize: 16,
+          onPressed: () {
+            widget.onInteraction?.call();
+            setState(() {
+              _filterVisible = !_filterVisible;
+              if (!_filterVisible && _filterQuery.isNotEmpty) {
+                _filterQuery = '';
+                _filterCtrl.clear();
+                _rebuildVisibleRows();
+              }
+            });
+          },
+        ),
+      if (_hasExpandableNodes)
+        GlassIconButton(
+          icon: Icons.unfold_more_rounded,
+          tooltip: 'Expand all branches',
+          size: 30,
+          iconSize: 16,
+          onPressed: () => _setAllExpanded(true),
+        ),
+      if (_hasExpandableNodes)
+        GlassIconButton(
+          icon: Icons.unfold_less_rounded,
+          tooltip: 'Collapse all branches',
+          size: 30,
+          iconSize: 16,
+          onPressed: () => _setAllExpanded(false),
+        ),
+      _fontScaleControls(context),
+      const SizedBox(width: 2),
+    ];
+    final always = [
+      GlassIconButton(
+        icon: Icons.add,
+        tooltip: 'Add bookmark at current page',
+        size: 32,
+        iconSize: 18,
+        onPressed: widget.busy ? null : widget.onAdd,
+      ),
+      GlassIconButton(
+        icon: Icons.close_fullscreen_rounded,
+        tooltip: ReaderShortcuts.tooltip(
+          'Collapse to bookmark bubble',
+          ReaderShortcutAction.toggleBookmarkPanel,
+        ),
+        size: 32,
+        iconSize: 16,
+        onPressed: widget.onClose,
+      ),
+    ];
     return Padding(
       padding: EdgeInsets.fromLTRB(4, widget.compact ? 2 : 6, 4, 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: widget.floating
-                ? Tooltip(
-                    message: 'Drag to move bookmarks panel',
-                    child: MouseRegion(
-                      cursor: SystemMouseCursors.grab,
-                      child: GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onPanUpdate: (details) {
-                          widget.onInteraction?.call();
-                          widget.onMove(details.delta);
-                        },
-                        onPanEnd: (_) => widget.onMoveEnd(),
-                        child: titleArea,
-                      ),
-                    ),
-                  )
-                : titleArea,
-          ),
-          if (widget.canUndoMove || widget.canRedoMove) ...[
-            GlassIconButton(
-              icon: Icons.undo,
-              tooltip: ReaderShortcuts.tooltip(
-                'Undo bookmark move',
-                ReaderShortcutAction.undoMarkup,
-              ),
-              size: 30,
-              iconSize: 16,
-              onPressed: widget.canUndoMove && !widget.busy
-                  ? widget.onUndoMove
-                  : null,
-            ),
-            GlassIconButton(
-              icon: Icons.redo,
-              tooltip: ReaderShortcuts.tooltip(
-                'Redo bookmark move',
-                ReaderShortcutAction.redoMarkup,
-              ),
-              size: 30,
-              iconSize: 16,
-              onPressed: widget.canRedoMove && !widget.busy
-                  ? widget.onRedoMove
-                  : null,
-            ),
-          ],
-          if (widget.onToggleDragAndDrop != null) ...[
-            GlassIconButton(
-              icon: Icons.swap_vert_rounded,
-              selected: widget.dragAndDropEnabled,
-              tooltip: widget.dragAndDropEnabled
-                  ? 'Disable bookmark drag & drop'
-                  : 'Enable bookmark drag & drop',
-              size: 32,
-              iconSize: 18,
-              onPressed: widget.busy
-                  ? null
-                  : () {
-                      widget.onInteraction?.call();
-                      widget.onToggleDragAndDrop!(!widget.dragAndDropEnabled);
-                    },
-            ),
-            const SizedBox(width: 2),
-          ],
-          if (_tree.isNotEmpty)
-            GlassIconButton(
-              icon: _filterVisible ? Icons.filter_alt : Icons.search,
-              selected: _filterVisible || _filterQuery.isNotEmpty,
-              tooltip: _filterVisible ? 'Hide filter' : 'Filter bookmarks',
-              size: 30,
-              iconSize: 16,
-              onPressed: () {
-                widget.onInteraction?.call();
-                setState(() {
-                  _filterVisible = !_filterVisible;
-                  if (!_filterVisible && _filterQuery.isNotEmpty) {
-                    _filterQuery = '';
-                    _filterCtrl.clear();
-                    _rebuildVisibleRows();
-                  }
-                });
-              },
-            ),
-          if (_hasExpandableNodes)
-            GlassIconButton(
-              icon: Icons.unfold_more_rounded,
-              tooltip: 'Expand all branches',
-              size: 30,
-              iconSize: 16,
-              onPressed: () => _setAllExpanded(true),
-            ),
-          if (_hasExpandableNodes)
-            GlassIconButton(
-              icon: Icons.unfold_less_rounded,
-              tooltip: 'Collapse all branches',
-              size: 30,
-              iconSize: 16,
-              onPressed: () => _setAllExpanded(false),
-            ),
-          _fontScaleControls(context),
-          const SizedBox(width: 2),
-          GlassIconButton(
-            icon: Icons.add,
-            tooltip: 'Add bookmark at current page',
-            size: 32,
-            iconSize: 18,
-            onPressed: widget.busy ? null : widget.onAdd,
-          ),
-          GlassIconButton(
-            icon: Icons.close_fullscreen_rounded,
-            tooltip: ReaderShortcuts.tooltip(
-              'Collapse to bookmark bubble',
-              ReaderShortcutAction.toggleBookmarkPanel,
-            ),
-            size: 32,
-            iconSize: 16,
-            onPressed: widget.onClose,
-          ),
-        ],
-      ),
+      child: twoRows
+          ? Column(
+              children: [
+                Row(children: [title, ...always]),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: tools,
+                  ),
+                ),
+              ],
+            )
+          : Row(children: [title, ...tools, ...always]),
     );
   }
 
@@ -1629,44 +1910,53 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
     final scheme = Theme.of(context).colorScheme;
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
-      child: TextField(
-        controller: _filterCtrl,
-        style: const TextStyle(fontSize: 12.5),
-        decoration: InputDecoration(
-          isDense: true,
-          hintText: 'Filter bookmarks…',
-          prefixIcon: const Icon(Icons.search, size: 16),
-          suffixIcon: _filterQuery.isNotEmpty
-              ? IconButton(
-                  tooltip: 'Clear filter',
-                  icon: const Icon(Icons.close, size: 15),
-                  onPressed: () {
-                    setState(() {
-                      _filterCtrl.clear();
-                      _filterQuery = '';
-                      _rebuildVisibleRows();
-                    });
-                  },
-                )
-              : null,
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: 8,
-            vertical: 7,
-          ),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: BorderSide(
-              color: scheme.outlineVariant.withValues(alpha: 0.6),
+      child: CallbackShortcuts(
+        bindings: {
+          const SingleActivator(LogicalKeyboardKey.arrowDown): () {
+            if (_visibleRows.isEmpty) return;
+            _listFocus.requestFocus();
+            _moveCursor(0);
+          },
+        },
+        child: TextField(
+          controller: _filterCtrl,
+          style: const TextStyle(fontSize: 12.5),
+          decoration: InputDecoration(
+            isDense: true,
+            hintText: 'Filter bookmarks…',
+            prefixIcon: const Icon(Icons.search, size: 16),
+            suffixIcon: _filterQuery.isNotEmpty
+                ? IconButton(
+                    tooltip: 'Clear filter',
+                    icon: const Icon(Icons.close, size: 15),
+                    onPressed: () {
+                      setState(() {
+                        _filterCtrl.clear();
+                        _filterQuery = '';
+                        _rebuildVisibleRows();
+                      });
+                    },
+                  )
+                : null,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 8,
+              vertical: 7,
+            ),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(10),
+              borderSide: BorderSide(
+                color: scheme.outlineVariant.withValues(alpha: 0.6),
+              ),
             ),
           ),
+          onChanged: (value) {
+            widget.onInteraction?.call();
+            setState(() {
+              _filterQuery = value;
+              _rebuildVisibleRows();
+            });
+          },
         ),
-        onChanged: (value) {
-          widget.onInteraction?.call();
-          setState(() {
-            _filterQuery = value;
-            _rebuildVisibleRows();
-          });
-        },
       ),
     );
   }
@@ -1744,15 +2034,19 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
         widget.onScrollOffsetChanged?.call(notification.metrics.pixels);
         return false;
       },
-      child: Scrollbar(
-        controller: _scrollController,
-        child: ListView.builder(
+      child: Focus(
+        focusNode: _listFocus,
+        onKeyEvent: _onListKey,
+        child: Scrollbar(
           controller: _scrollController,
-          physics: _isDragging ? const NeverScrollableScrollPhysics() : null,
-          padding: const EdgeInsets.fromLTRB(8, 6, 10, 20),
-          itemCount: _visibleRows.length,
-          itemBuilder: (context, index) =>
-              _rowItem(context, _visibleRows[index]),
+          child: ListView.builder(
+            controller: _scrollController,
+            physics: _isDragging ? const NeverScrollableScrollPhysics() : null,
+            padding: const EdgeInsets.fromLTRB(8, 6, 10, 20),
+            itemCount: _visibleRows.length,
+            itemBuilder: (context, index) =>
+                _rowItem(context, _visibleRows[index]),
+          ),
         ),
       ),
     ),
@@ -1873,15 +2167,48 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
     );
   }
 
+  Widget _rowTitle(
+    _VisibleBookmarkRow row,
+    ColorScheme scheme,
+    TextStyle style,
+  ) {
+    if (_renamingId == row.node.id) return _renameField(row, style);
+    final title = Text(
+      row.node.title,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+      style: style,
+    );
+    final trail = row.trail;
+    if (trail == null || trail.isEmpty) return title;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        title,
+        Text(
+          trail,
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 11, color: scheme.onSurfaceVariant),
+        ),
+      ],
+    );
+  }
+
   Widget _rowItem(BuildContext context, _VisibleBookmarkRow row) {
     final scheme = Theme.of(context).colorScheme;
     final colors = GlassColors.of(context, tier: GlassTier.frosted);
     final node = row.node;
     final destPage = _effectivePage(node);
-    final current = destPage != null && destPage == widget.currentPage;
+    final current =
+        destPage != null &&
+        (destPage == widget.currentPage || node.id == _hereId);
+    final atCursor = _listFocus.hasFocus && node.id == _cursorId;
     final hasChildren = node.children.isNotEmpty;
     final scale = widget.fontScale;
-    final indent = scale.indentForDepth(row.depth, widget.width);
+    final indent = row.trail != null
+        ? 0.0
+        : scale.indentForDepth(row.depth, widget.width);
     final isSelected = _selectedIds.contains(node.id);
     final isCut = _cutIds.contains(node.id);
     final isDraggingSelf = _draggingIds.contains(node.id);
@@ -1926,6 +2253,8 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
           final borderColor = isInvalidHighlight
               ? scheme.error.withValues(alpha: 0.55)
               : isNestHighlight
+              ? scheme.primary
+              : atCursor
               ? scheme.primary
               : current || (isSelected && _selectedIds.length > 1)
               ? scheme.primary.withValues(alpha: 0.35)
@@ -2008,7 +2337,7 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
                                 const SizedBox(width: 2),
                               SizedBox(
                                 width: 26,
-                                child: hasChildren
+                                child: hasChildren && row.trail == null
                                     ? IconButton(
                                         tooltip: row.expanded
                                             ? 'Collapse section'
@@ -2080,11 +2409,10 @@ class _BookmarkPanelState extends State<BookmarkPanel> {
                                           padding: const EdgeInsets.symmetric(
                                             vertical: 7,
                                           ),
-                                          child: Text(
-                                            node.title,
-                                            maxLines: 2,
-                                            overflow: TextOverflow.ellipsis,
-                                            style: TextStyle(
+                                          child: _rowTitle(
+                                            row,
+                                            scheme,
+                                            TextStyle(
                                               fontSize: scale.fontSize,
                                               height: scale.lineHeight,
                                               fontWeight: current

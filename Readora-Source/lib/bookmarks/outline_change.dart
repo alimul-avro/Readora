@@ -38,21 +38,23 @@ class OutlineChange extends PdfChange {
     final refs = _refTree(document);
     for (final step in steps) {
       switch (step) {
-        case OutlineAddStep(:final parentPath, :final pageIndex):
+        case OutlineAddStep(:final parentPath, :final pageIndex, :final top):
           final title = _title(step.title);
           _checkPage(document, pageIndex);
           final parent = parentPath.isEmpty ? null : _nodeAt(refs, parentPath);
           final ref = editor.addOutlineItem(
             title,
-            pageIndex: pageIndex,
+            destination: top == null
+                ? PdfExplicitDestination.fit(pageIndex)
+                : PdfExplicitDestination.xyz(pageIndex, top: top),
             parent: parent?.ref,
           );
           (parent?.children ?? refs).add(_RefNode(ref, []));
           _children(outline, parentPath).add([
             title,
             pageIndex,
-            'Fit',
-            <double?>[],
+            top == null ? 'Fit' : 'XYZ',
+            top == null ? <double?>[] : <double?>[null, top, null],
             true,
             false,
             false,
