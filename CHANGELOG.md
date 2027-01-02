@@ -55,6 +55,7 @@
 - Zooming, turning pages and moving the toolbar no longer rebuild the PDF view.
 
 ### Fixed
+- On Android, PDFs over 1 GB can be read and searched but not changed: their bookmarks and highlights stay in Readora, and it says so.
 - Search, headings and pictures found nothing in PDFs over 30 MB, and the Windows app ended with an error each time it was closed.
 - Pages set for bookmarks in an earlier session were lost when other bookmark changes were saved.
 - Temporary files of **Save As** and markup export stayed in the Android cache.

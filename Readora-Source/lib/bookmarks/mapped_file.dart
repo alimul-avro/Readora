@@ -11,6 +11,10 @@ import 'package:ffi/ffi.dart';
 T withFileBytes<T>(String path, T Function(Uint8List bytes) work) {
   final length = File(path).lengthSync();
   if (length == 0) return work(Uint8List(0));
+  if (!Platform.isWindows && length >= 1 << 30) {
+    // Longer lists of bytes don't exist in Dart on phones.
+    throw UnsupportedError('Android can only change PDFs up to 1 GB.');
+  }
   final map = Platform.isWindows
       ? _mapWindows(path, length)
       : _mapPosix(path, length);
