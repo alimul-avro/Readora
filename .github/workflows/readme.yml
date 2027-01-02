@@ -24,3 +24,6 @@ concurrency:
 jobs:
   readme:
     uses: alimul-avro/alimul-avro/.github/workflows/tour.yml@main
+    secrets:
+      # Lets this repository ask the website for a rebuild, and nothing else uses it
+      REBUILD_KEY: ${{ secrets.REBUILD_KEY }}
