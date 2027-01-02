@@ -33,6 +33,25 @@
 
 ---
 
+<!-- intro:start -->
+## Meet Readora
+
+Readora is a PDF and book reader that gets out of your way. It opens even a 1 GB PDF in moments, floats its tools above the page and hides them while you read.
+
+<table>
+<tr>
+<td width="33%" valign="top"><strong>Fast with heavy PDFs</strong><br />PDFs over 1 GB open in moments on a PC, and pages stay sharp.</td>
+<td width="33%" valign="top"><strong>Saved inside the PDF</strong><br />Bookmarks, highlights and notes go into the same file, and every save is checked.</td>
+<td width="33%" valign="top"><strong>18 reading modes</strong><br />From cream paper to true black, or your own two colors, with night schedules.</td>
+</tr>
+<tr>
+<td width="33%" valign="top"><strong>More than PDFs</strong><br />EPUB, MOBI, AZW3, FB2, comics, Word, OpenDocument, text and web files.</td>
+<td width="33%" valign="top"><strong>Page tools and search</strong><br />Reorder, merge, split and shrink pages, fill in forms, and search all your PDFs at once.</td>
+<td width="33%" valign="top"><strong>Private, and up to date</strong><br />No account, ads or cloud. Online only if you allow it, and then only for signed updates.</td>
+</tr>
+</table>
+<!-- intro:end -->
+
 <!-- tour:start (made from the release notes and the tour on alimul-avro.github.io, so edit it there) -->
 ## What's new in v1.3.0
 
