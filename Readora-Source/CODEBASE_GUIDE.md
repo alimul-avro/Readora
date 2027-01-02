@@ -147,6 +147,9 @@ flutter test
 
 # Pure-Dart isolated test suite
 powershell -ExecutionPolicy Bypass -File D:\Projects\REDORA\Readora\Scripts\Run-IsolatedTests.ps1
+
+# The reader with real PDFs (needs a Windows build first, for pdfium.dll)
+flutter test test/screen_test.dart
 ```
 
 ---

@@ -21,6 +21,7 @@ import 'package:readora/reader/reading_filters.dart';
 import 'package:readora/storage/reader_database.dart';
 import 'package:readora/workspace/work_journal.dart';
 
+import 'outline_helper.dart';
 import 'plain_pdf.dart';
 
 class _Folders extends PathProviderPlatform {
@@ -110,6 +111,22 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 3));
   }
+
+  testWidgets('PDFium sees a changed bookmark destination', (tester) async {
+    await tester.runAsync(() async {
+      final bytes = File('test/fixtures/sample.pdf').readAsBytesSync();
+      final document = await PdfDocument.openData(
+        const OutlineWriter().changeDestination(bytes, [0], 1),
+      );
+      final chapter = (await document.loadOutline()).single;
+      expect(document.pages.length, 2);
+      expect(chapter.title, 'Existing Chapter');
+      expect(chapter.dest?.pageNumber, 2);
+      expect(chapter.children.single.title, 'Existing Section');
+      expect(chapter.children.single.dest?.pageNumber, 2);
+      await document.dispose();
+    });
+  });
 
   testWidgets(
     'work from last time comes back and goes into the PDF, and only one tab is opened',

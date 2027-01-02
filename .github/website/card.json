@@ -1,0 +1,16 @@
+{
+  "description": "A fast, private PDF and book reader for Windows and Android. It opens PDFs over 1 GB and saves your bookmarks and highlights inside the PDF.",
+  "tagline": "A PDF and book reader that gets out of your way.",
+  "tags": [
+    "Flutter",
+    "Windows",
+    "Android"
+  ],
+  "logo": "Readora-Source/assets/branding/app-icon-128.png",
+  "colors": [
+    "#3b6fe8",
+    "#16224d"
+  ],
+  "pc": ".github/website/pc.webp",
+  "phone": ".github/website/phone.webp"
+}
