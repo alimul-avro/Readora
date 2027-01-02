@@ -34,7 +34,7 @@ Future<void> main(List<String> args) async {
         .readAsStringSync();
     final expected = args.length > 3
         ? args[3]
-        : RegExp("kOfficialUpdateKey = '([^']+)'").firstMatch(source)![1];
+        : RegExp(r"kOfficialUpdateKey\s*=\s*'([^']+)'").firstMatch(source)![1];
     if (await publicHalf(seed) != expected) {
       throw StateError(
         'This key does not belong to the public key of the app.',
