@@ -1,39 +1,27 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/alimul-avro/Readora/main/Readora-Source/assets/branding/app-icon-dark.png">
-    <source media="(prefers-color-scheme: light)" srcset="https://raw.githubusercontent.com/alimul-avro/Readora/main/Readora-Source/assets/branding/app-icon.png">
-    <img src="https://raw.githubusercontent.com/alimul-avro/Readora/main/Readora-Source/assets/branding/app-icon-dark.png" width="128" alt="Readora logo">
-  </picture>
-</p>
+<!-- header:start (made from .github/website/card.json, so edit it there) -->
+<p align="center"><a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/banner.png" width="100%" alt="Readora: A PDF and book reader that gets out of your way."></a></p>
 
-<h1 align="center">Readora</h1>
+<h1 align="center"><img src="Readora-Source/assets/branding/app-icon-128.png" height="44" align="top" alt=""> Readora</h1>
+
+<p align="center"><strong>A PDF and book reader that gets out of your way.</strong><br>A fast, private PDF and book reader for Windows and Android. It opens PDFs over 1 GB and saves your bookmarks and highlights inside the PDF.</p>
 
 <p align="center">
-  <strong>Your Reading. Your Way.</strong><br>
-  A fast, private, offline-first PDF and book reader for <strong>Windows</strong> and <strong>Android</strong>.
-</p>
-
-<p align="center">
-  <a href="https://github.com/alimul-avro/Readora/releases/latest"><img src="https://img.shields.io/github/v/release/alimul-avro/Readora?style=flat-square&label=latest%20release&color=2563EB" alt="Latest release"></a>
-  <a href="https://github.com/alimul-avro/Readora/actions/workflows/release.yml"><img src="https://github.com/alimul-avro/Readora/actions/workflows/release.yml/badge.svg" alt="Build and Release workflow"></a>
-  <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-2563EB?style=flat-square&logo=windows11&logoColor=white" alt="Windows 10 and 11">
-  <img src="https://img.shields.io/badge/Android-7%2B-3DDC84?style=flat-square&logo=android&logoColor=white" alt="Android 7 and newer">
-  <img src="https://img.shields.io/badge/Flutter-3.50-02569B?style=flat-square&logo=flutter&logoColor=white" alt="Built with Flutter 3.50">
-  <img src="https://img.shields.io/badge/Offline--first-local%20data-0F172A?style=flat-square" alt="Offline-first: your data stays on your device">
+  <a href="https://github.com/alimul-avro/Readora/releases/latest"><img src="https://img.shields.io/github/v/release/alimul-avro/Readora?style=flat-square&label=version&color=3b6fe8" alt="Latest version"></a>
+  <img src="https://img.shields.io/badge/Windows-16224d?style=flat-square" alt="Windows">
+  <img src="https://img.shields.io/badge/Android-16224d?style=flat-square" alt="Android">
+  <img src="https://img.shields.io/badge/Flutter-16224d?style=flat-square" alt="Flutter">
 </p>
 
 <p align="center">
-  <a href="https://github.com/alimul-avro/Readora/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Windows-2563EB?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows"></a>
-  <a href="https://github.com/alimul-avro/Readora/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-22C55E?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android"></a>
+  <a href="https://alimul-avro.github.io/projects/readora/"><img src="https://img.shields.io/badge/Take%20the%20tour-3b6fe8?style=for-the-badge" alt="Take the tour"></a>
+  <a href="https://github.com/alimul-avro/Readora/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Windows-16224d?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows"></a>
+  <a href="https://github.com/alimul-avro/Readora/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-16224d?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android"></a>
 </p>
 
-<p align="center">
-  <sub>Windows x64 portable zip &nbsp;·&nbsp; Signed Android APK &nbsp;·&nbsp; SHA-256 checksums on every release</sub>
-</p>
+<p align="center"><sub><b>1 GB+</b> PDFs open fast &nbsp;·&nbsp; <b>18</b> reading modes &nbsp;·&nbsp; <b>10</b> color themes &nbsp;·&nbsp; <b>0</b> accounts needed</sub></p>
+<!-- header:end -->
 
----
-
-<!-- intro:start -->
+<!-- tour:start (made from .github/website/tour.json and the release notes, so edit it there) -->
 ## Meet Readora
 
 Readora is a PDF and book reader that gets out of your way. It opens even a 1 GB PDF in moments, floats its tools above the page and hides them while you read.
@@ -50,9 +38,7 @@ Readora is a PDF and book reader that gets out of your way. It opens even a 1 GB
 <td width="33%" valign="top"><strong>Private, and up to date</strong><br />No account, ads or cloud. Online only if you allow it, and then only for signed updates.</td>
 </tr>
 </table>
-<!-- intro:end -->
 
-<!-- tour:start (made from the release notes and the tour on alimul-avro.github.io, so edit it there) -->
 ## What's new in v1.3.0
 
 - **Faster with heavy PDFs.** A 1.1 GB PDF shows its first page in about half a second on Windows. Search works in very large files and needs little memory.
@@ -68,30 +54,30 @@ Readora is a PDF and book reader that gets out of your way. It opens even a 1 GB
 
 ## Guided tour
 
-A PDF and book reader that gets out of your way. **[Take the interactive tour](https://alimul-avro.github.io/projects/readora/)**
+**[Take the interactive tour](https://alimul-avro.github.io/projects/readora/)**, or see the steps here.
 
 *Pictures: app screens with sample documents.*
 
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-1-s.webp" width="100%" alt="Readora: Just your page" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/1.webp" width="100%" alt="Readora: Just your page" /></a>
 <p><strong>Just your page.</strong> Tabs at the bottom, tools at the top, and your PDF between them. Even a 1 GB PDF shows its first page in about half a second on a PC.<br />
 <strong>Bookmarks inside the PDF.</strong> Add, nest, drag, rename, color and sort them. They save by themselves into the same file, so other readers show them too.<br />
 <strong>Brightness in the toolbar.</strong> Make the screen itself brighter or darker while you read, with the buttons, the keys or a slide along the edge.</p>
 </td>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-2-s.webp" width="100%" alt="Readora: Draw on the page" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/2.webp" width="100%" alt="Readora: Draw on the page" /></a>
 <p><strong>Draw on the page.</strong> Pen, shapes and lines with your own colors and widths, an eraser, and undo. The drawings can go into the PDF itself.</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-3-s.webp" width="100%" alt="Readora: Highlights and notes in one list" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/3.webp" width="100%" alt="Readora: Highlights and notes in one list" /></a>
 <p><strong>Highlights and notes in one list.</strong> Mark text in six colors, underline it or leave a note. Search the list, sort it, or export it as text.</p>
 </td>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-4-s.webp" width="100%" alt="Readora: Find anything" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/4.webp" width="100%" alt="Readora: Find anything" /></a>
 <p><strong>Find anything.</strong> Results show while it searches, with marks beside the page. Choose whole words, or let accents not matter.</p>
 </td>
 </tr>
@@ -103,107 +89,107 @@ A PDF and book reader that gets out of your way. **[Take the interactive tour](h
 <table>
 <tr>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-5-s.webp" width="100%" alt="Readora: Search all your PDFs at once" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/5.webp" width="100%" alt="Readora: Search all your PDFs at once" /></a>
 <p><strong>Search all your PDFs at once.</strong> One search goes through every PDF in your library and opens the right page.</p>
 </td>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-6-s.webp" width="100%" alt="Readora: 18 reading modes" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/6.webp" width="100%" alt="Readora: 18 reading modes" /></a>
 <p><strong>18 reading modes.</strong> Sepia, cream paper, e-ink, midnight and more, each shown on your own page first. Make your own from two colors.</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-8-s.webp" width="100%" alt="Readora: Calm at night" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/8.webp" width="100%" alt="Readora: Calm at night" /></a>
 <p><strong>Calm at night.</strong> Dark pages come on by the clock, with the app theme or in a dark room. Pictures can keep their colors.</p>
 </td>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-9-s.webp" width="100%" alt="Readora: Ten color themes" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/9.webp" width="100%" alt="Readora: Ten color themes" /></a>
 <p><strong>Ten color themes.</strong> Each one works in light and dark, with true black for OLED screens and a strong contrast option.</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-10-s.webp" width="100%" alt="Readora: Two pages side by side" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/10.webp" width="100%" alt="Readora: Two pages side by side" /></a>
 <p><strong>Two pages side by side.</strong> Or one page at a time, from side to side, turning like paper, or one column after the other.</p>
 </td>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-11-s.webp" width="100%" alt="Readora: Text only" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/11.webp" width="100%" alt="Readora: Text only" /></a>
 <p><strong>Text only.</strong> Long lines and small print become text that fits your screen, in the font, size and spacing you like.</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-12-s.webp" width="100%" alt="Readora: One paragraph at a time" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/12.webp" width="100%" alt="Readora: One paragraph at a time" /></a>
 <p><strong>One paragraph at a time.</strong> Nothing else on the screen. It can also show one word after the other, at your speed.</p>
 </td>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-13-s.webp" width="100%" alt="Readora: Hands-free reading" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/13.webp" width="100%" alt="Readora: Hands-free reading" /></a>
 <p><strong>Hands-free reading.</strong> Let the page scroll by itself at your speed, or listen while Readora reads aloud with the voice of your device.</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-14-s.webp" width="100%" alt="Readora: Skim a whole book" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/14.webp" width="100%" alt="Readora: Skim a whole book" /></a>
 <p><strong>Skim a whole book.</strong> Slide through the pages quickly, then start reading where something catches your eye.</p>
 </td>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-15-s.webp" width="100%" alt="Readora: Put pages in order" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/15.webp" width="100%" alt="Readora: Put pages in order" /></a>
 <p><strong>Put pages in order.</strong> Turn, move and delete pages in the same PDF. Merge, split or shrink into a new one, and fill in forms.</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-16-s.webp" width="100%" alt="Readora: Lock a PDF with a password" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/16.webp" width="100%" alt="Readora: Lock a PDF with a password" /></a>
 <p><strong>Lock a PDF with a password.</strong> Strong AES-256 encryption that works in every reader. Readora itself can also open only with a PIN, a fingerprint or a face.</p>
 </td>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-17-s.webp" width="100%" alt="Readora: Every tool by its name" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/17.webp" width="100%" alt="Readora: Every tool by its name" /></a>
 <p><strong>Every tool by its name.</strong> Press Ctrl + K and type what you want to do. No menus to remember.</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-18-s.webp" width="100%" alt="Readora: Your own shortcuts" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/18.webp" width="100%" alt="Readora: Your own shortcuts" /></a>
 <p><strong>Your own shortcuts.</strong> Every important function has a keyboard shortcut or can get one, and you can change them all.</p>
 </td>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-19-s.webp" width="100%" alt="Readora: Your own toolbar" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/19.webp" width="100%" alt="Readora: Your own toolbar" /></a>
 <p><strong>Your own toolbar.</strong> One set of buttons for reading and one for study, in the order you drag them into.</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-7-s.webp" width="100%" alt="Readora: Made comfortable for you" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/7.webp" width="100%" alt="Readora: Made comfortable for you" /></a>
 <p><strong>Made comfortable for you.</strong> Gestures, a layout for the left hand, help with colors, reminders to look away, and profiles that keep a whole look under a name.</p>
 </td>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-21-s.webp" width="100%" alt="Readora: More than PDFs" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/21.webp" width="100%" alt="Readora: More than PDFs" /></a>
 <p><strong>More than PDFs.</strong> EPUB, MOBI, FB2, comics, Word, text and web files open in a clean reading view with contents, bookmarks and highlights.</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-22-s.webp" width="100%" alt="Readora: A library with covers" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/22.webp" width="100%" alt="Readora: A library with covers" /></a>
 <p><strong>A library with covers.</strong> See how far you are in each book. Sort, select several, and go on where you stopped.</p>
 </td>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-23-s.webp" width="100%" alt="Readora: In English and Bangla" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/23.webp" width="100%" alt="Readora: In English and Bangla" /></a>
 <p><strong>In English and Bangla.</strong> Change the language of the app in Settings at any time.</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-20-s.webp" width="100%" alt="Readora: Online only if you say so" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/20.webp" width="100%" alt="Readora: Online only if you say so" /></a>
 <p><strong>Online only if you say so.</strong> Readora makes no connection until you allow it. Then it only asks GitHub for signed updates, and never sends your data.</p>
 </td>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-24-s.webp" width="100%" alt="Readora: The same on your phone" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/24.webp" width="100%" alt="Readora: The same on your phone" /></a>
 <p><strong>The same on your phone.</strong> Bookmarks, highlights, notes and every reading mode are on Android too.</p>
 </td>
 </tr>
 <tr>
 <td width="50%" valign="top">
-<a href="https://alimul-avro.github.io/projects/readora/"><img src="https://alimul-avro.github.io/home/img/tour/readora-25-s.webp" width="100%" alt="Readora: Made for small screens" /></a>
+<a href="https://alimul-avro.github.io/projects/readora/"><img src=".github/website/tour/25.webp" width="100%" alt="Readora: Made for small screens" /></a>
 <p><strong>Made for small screens.</strong> Text only, dark pages and your library, in one app without ads or an account.</p>
 </td>
 <td width="50%"></td>
@@ -212,16 +198,6 @@ A PDF and book reader that gets out of your way. **[Take the interactive tour](h
 
 </details>
 <!-- tour:end -->
-
-## Preview — design-proposal mockups
-
-| Windows — Dark | Windows — Light |
-| :---: | :---: |
-| ![Readora on Windows in dark mode](Design-Proposal/03-windows-dark-mode.jpg) | ![Readora on Windows in light mode](Design-Proposal/02-windows-light-mode.jpg) |
-| **Android — Light & Dark** | **Floating bubbles & clean reading** |
-| ![Readora on Android in light and dark mode](Design-Proposal/05-android-mobile-light-dark.jpg) | ![Floating bubbles, expanded toolbar, and clean reading mode](Design-Proposal/04-floating-bubbles-and-states.jpg) |
-
----
 
 ## Download & install
 

@@ -1,8 +1,11 @@
 name: Update README
 
-# Puts the newest release notes and the guided tour from alimul-avro.github.io into README.md.
-# It runs when a release is published, by hand or by a workflow, and once a day.
+# Keeps README.md the same as .github/website/ and the newest release. The website reads the same files.
+# It runs when that folder changes, when a release is published, by hand, and once a day.
 on:
+  push:
+    branches: [main, master]
+    paths: [".github/website/**", ".github/workflows/readme.yml"]
   release:
     types: [published, edited]
   workflow_run:

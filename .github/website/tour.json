@@ -1,0 +1,250 @@
+{
+ "title": "PDF Reader for Windows and Android",
+ "kind": "App screens with sample documents",
+ "app": "UtilitiesApplication",
+ "os": "Windows, Android",
+ "meet": {
+  "text": "Readora is a PDF and book reader that gets out of your way. It opens even a 1 GB PDF in moments, floats its tools above the page and hides them while you read.",
+  "points": [
+   ["Fast with heavy PDFs", "PDFs over 1 GB open in moments on a PC, and pages stay sharp."],
+   ["Saved inside the PDF", "Bookmarks, highlights and notes go into the same file, and every save is checked."],
+   ["18 reading modes", "From cream paper to true black, or your own two colors, with night schedules."],
+   ["More than PDFs", "EPUB, MOBI, AZW3, FB2, comics, Word, OpenDocument, text and web files."],
+   ["Page tools and search", "Reorder, merge, split and shrink pages, fill in forms, and search all your PDFs at once."],
+   ["Private, and up to date", "No account, ads or cloud. Online only if you allow it, and then only for signed updates."]
+  ]
+ },
+ "problem": "PDF readers are often heavy, full of prompts to pay, and slow with long documents.",
+ "answer": "Readora opens even a 1 GB PDF in moments, floats its tools above the page and hides them while you read.",
+ "steps": [
+  {
+   "image": "tour/1.webp",
+   "focus": [50, 50, 1],
+   "title": "Just your page",
+   "text": "Tabs at the bottom, tools at the top, and your PDF between them. Even a 1 GB PDF shows its first page in about half a second on a PC."
+  },
+  {
+   "image": "tour/1.webp",
+   "focus": [0, 35, 2],
+   "title": "Bookmarks inside the PDF",
+   "text": "Add, nest, drag, rename, color and sort them. They save by themselves into the same file, so other readers show them too."
+  },
+  {
+   "image": "tour/2.webp",
+   "focus": [62, 0, 1.7],
+   "title": "Draw on the page",
+   "text": "Pen, shapes and lines with your own colors and widths, an eraser, and undo. The drawings can go into the PDF itself."
+  },
+  {
+   "image": "tour/3.webp",
+   "focus": [50, 50, 1.5],
+   "title": "Highlights and notes in one list",
+   "text": "Mark text in six colors, underline it or leave a note. Search the list, sort it, or export it as text."
+  },
+  {
+   "image": "tour/4.webp",
+   "focus": [50, 0, 1.5],
+   "title": "Find anything",
+   "text": "Results show while it searches, with marks beside the page. Choose whole words, or let accents not matter."
+  },
+  {
+   "image": "tour/5.webp",
+   "focus": [50, 50, 1.5],
+   "title": "Search all your PDFs at once",
+   "text": "One search goes through every PDF in your library and opens the right page."
+  },
+  {
+   "image": "tour/6.webp",
+   "focus": [50, 50, 1.5],
+   "title": "18 reading modes",
+   "text": "Sepia, cream paper, e-ink, midnight and more, each shown on your own page first. Make your own from two colors."
+  },
+  {
+   "image": "tour/1.webp",
+   "focus": [75, 0, 2.4],
+   "title": "Brightness in the toolbar",
+   "text": "Make the screen itself brighter or darker while you read, with the buttons, the keys or a slide along the edge."
+  },
+  {
+   "image": "tour/8.webp",
+   "focus": [50, 50, 1],
+   "title": "Calm at night",
+   "text": "Dark pages come on by the clock, with the app theme or in a dark room. Pictures can keep their colors."
+  },
+  {
+   "image": "tour/9.webp",
+   "focus": [50, 50, 1],
+   "title": "Ten color themes",
+   "text": "Each one works in light and dark, with true black for OLED screens and a strong contrast option."
+  },
+  {
+   "image": "tour/10.webp",
+   "focus": [50, 50, 1],
+   "title": "Two pages side by side",
+   "text": "Or one page at a time, from side to side, turning like paper, or one column after the other."
+  },
+  {
+   "image": "tour/11.webp",
+   "focus": [50, 50, 1],
+   "title": "Text only",
+   "text": "Long lines and small print become text that fits your screen, in the font, size and spacing you like."
+  },
+  {
+   "image": "tour/12.webp",
+   "focus": [50, 50, 1],
+   "title": "One paragraph at a time",
+   "text": "Nothing else on the screen. It can also show one word after the other, at your speed."
+  },
+  {
+   "image": "tour/13.webp",
+   "focus": [50, 80, 1.6],
+   "title": "Hands-free reading",
+   "text": "Let the page scroll by itself at your speed, or listen while Readora reads aloud with the voice of your device."
+  },
+  {
+   "image": "tour/14.webp",
+   "focus": [50, 50, 1],
+   "title": "Skim a whole book",
+   "text": "Slide through the pages quickly, then start reading where something catches your eye."
+  },
+  {
+   "image": "tour/15.webp",
+   "focus": [50, 50, 1.25],
+   "title": "Put pages in order",
+   "text": "Turn, move and delete pages in the same PDF. Merge, split or shrink into a new one, and fill in forms."
+  },
+  {
+   "image": "tour/16.webp",
+   "focus": [50, 50, 1.5],
+   "title": "Lock a PDF with a password",
+   "text": "Strong AES-256 encryption that works in every reader. Readora itself can also open only with a PIN, a fingerprint or a face."
+  },
+  {
+   "image": "tour/17.webp",
+   "focus": [50, 50, 1.5],
+   "title": "Every tool by its name",
+   "text": "Press Ctrl + K and type what you want to do. No menus to remember."
+  },
+  {
+   "image": "tour/18.webp",
+   "focus": [50, 50, 1.5],
+   "title": "Your own shortcuts",
+   "text": "Every important function has a keyboard shortcut or can get one, and you can change them all."
+  },
+  {
+   "image": "tour/19.webp",
+   "focus": [50, 50, 1.5],
+   "title": "Your own toolbar",
+   "text": "One set of buttons for reading and one for study, in the order you drag them into."
+  },
+  {
+   "image": "tour/7.webp",
+   "focus": [50, 50, 1.5],
+   "title": "Made comfortable for you",
+   "text": "Gestures, a layout for the left hand, help with colors, reminders to look away, and profiles that keep a whole look under a name."
+  },
+  {
+   "image": "tour/21.webp",
+   "focus": [50, 50, 1],
+   "title": "More than PDFs",
+   "text": "EPUB, MOBI, FB2, comics, Word, text and web files open in a clean reading view with contents, bookmarks and highlights."
+  },
+  {
+   "image": "tour/22.webp",
+   "focus": [30, 25, 1.3],
+   "title": "A library with covers",
+   "text": "See how far you are in each book. Sort, select several, and go on where you stopped."
+  },
+  {
+   "image": "tour/23.webp",
+   "focus": [30, 25, 1.3],
+   "title": "In English and Bangla",
+   "text": "Change the language of the app in Settings at any time."
+  },
+  {
+   "image": "tour/20.webp",
+   "focus": [50, 50, 1.5],
+   "title": "Online only if you say so",
+   "text": "Readora makes no connection until you allow it. Then it only asks GitHub for signed updates, and never sends your data."
+  },
+  {
+   "image": "tour/24.webp",
+   "focus": [50, 50, 1],
+   "title": "The same on your phone",
+   "text": "Bookmarks, highlights, notes and every reading mode are on Android too."
+  },
+  {
+   "image": "tour/25.webp",
+   "focus": [50, 50, 1],
+   "title": "Made for small screens",
+   "text": "Text only, dark pages and your library, in one app without ads or an account."
+  }
+ ],
+ "features": [
+  "Opens PDFs over 1 GB, with the first page in about half a second on a PC",
+  "Saves bookmarks, highlights and notes into the same PDF by itself",
+  "Checks every save, and puts the PDF back as it was if anything is wrong",
+  "Bookmarks made from headings or from a printed contents page",
+  "Bookmarks as a text file, in and out, and a check for double or broken ones",
+  "Highlights in six colors, underlines, notes, a pen and shapes",
+  "Forms that you can fill in and save in the PDF",
+  "Search inside one PDF or all of them",
+  "18 reading modes, and your own from two colors",
+  "Brightness for the day, the night and each PDF",
+  "Modes that change at night, in the dark, or for folders, scans and comics",
+  "Paper grain, page edges, shadows and backgrounds",
+  "Two pages, side to side, paper turning and column by column",
+  "Text only, one paragraph or one word at a time",
+  "Auto-scroll, reading aloud and quiet background sounds",
+  "Time left in the chapter, and your place kept in every document",
+  "A scrollbar that hides by itself, page thumbnails and skimming",
+  "Cropping of white margins, rotation, and a lock for zoom",
+  "Turn, delete, reorder, merge, split and shrink pages",
+  "Printing, and repair of a copy of a damaged PDF",
+  "Passwords for PDFs with AES-256",
+  "App lock with a PIN, and with fingerprint or face on Android",
+  "Hidden from screenshots if you want",
+  "Every shortcut and toolbar button can be changed",
+  "Ctrl + K finds every tool by its name",
+  "Gestures, left-handed and one-handed use, and a lock against touches",
+  "Help with colors, thicker letters and reminders to rest your eyes",
+  "Profiles that keep a whole look and start at a time of day",
+  "Ten color themes, true black and strong contrast",
+  "A light mode for little memory and a heavy mode for more speed",
+  "EPUB, MOBI, AZW3, FB2, comics, Word, OpenDocument, text, Markdown and web files",
+  "A library with covers, sorting, folders and progress",
+  "Tabs on Windows and Android, and separate windows on Windows",
+  "A built-in file explorer",
+  "Backup of settings, shortcuts, library and reading places",
+  "Changes that were not saved come back after a crash",
+  "English and Bangla",
+  "No account, no ads and no cloud",
+  "No connection until you allow it, then signed updates by themselves"
+ ],
+ "flow": [
+  "Open a PDF",
+  "Read and mark up",
+  "Changes saved in the PDF",
+  "Go on where you stopped"
+ ],
+ "facts": [
+  ["1 GB+", "PDFs open fast"],
+  ["18", "reading modes"],
+  ["10", "color themes"],
+  ["0", "accounts needed"]
+ ],
+ "stack": [
+  "Flutter",
+  "Dart",
+  "PDFium",
+  "Riverpod",
+  "SQLite"
+ ],
+ "install": [
+  "Download the Windows zip or the Android APK from GitHub Releases.",
+  "On Windows, extract the whole zip and run Readora.exe.",
+  "On Android 7 or later, open the APK and allow the install if Android asks.",
+  "If Windows SmartScreen shows a warning, choose More info, then Run anyway, only if you trust the download."
+ ],
+ "limits": "The Windows build is not code-signed yet. On Android, PDFs over 1 GB can be read and searched, but their bookmarks and highlights stay in Readora instead of the file. Books protected by a shop can’t be opened."
+}

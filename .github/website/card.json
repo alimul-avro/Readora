@@ -1,4 +1,6 @@
 {
+  "name": "Readora",
+  "category": "app",
   "description": "A fast, private PDF and book reader for Windows and Android. It opens PDFs over 1 GB and saves your bookmarks and highlights inside the PDF.",
   "tagline": "A PDF and book reader that gets out of your way.",
   "tags": [
