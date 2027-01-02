@@ -13,7 +13,7 @@ extension _ScreenSearch on _ReaderScreenState {
   void startSearch(String query) {
     if (!controller.isReady) return;
     if (query.trim().isEmpty) {
-      searcher.resetTextSearch();
+      searcher.reset();
       return;
     }
     final pattern = _patternOf(query);
@@ -30,13 +30,7 @@ extension _ScreenSearch on _ReaderScreenState {
 
   /// Marks what matches [query]. Without [go], the page stays where it is.
   void _showMatches(String query, {bool go = true}) {
-    unawaited(controller.document.readyAll(from: page));
-    searcher.startTextSearch(
-      _patternOf(query),
-      goToFirstMatch: go,
-      startPageNumber: page,
-      searchImmediately: true,
-    );
+    searcher.start(_patternOf(query), from: page, go: go);
     _activeSession?.search = query;
     _update(() {});
   }
@@ -60,13 +54,13 @@ extension _ScreenSearch on _ReaderScreenState {
       final before = matches.lastIndexWhere(
         (match) => match.pageNumber <= page,
       );
-      await searcher.goToMatchOfIndex(
+      await searcher.goTo(
         next ? math.max(0, after) : (before < 0 ? matches.length - 1 : before),
       );
     } else if (next) {
-      await searcher.goToNextMatch();
+      await searcher.next();
     } else {
-      await searcher.goToPrevMatch();
+      await searcher.previous();
     }
     _arrivedAtMatch();
   }
@@ -74,7 +68,7 @@ extension _ScreenSearch on _ReaderScreenState {
   Future<void> _goToMatch(int index) async {
     history.record(currentDestination());
     _snapshotCurrentIntoSession();
-    await searcher.goToMatchOfIndex(index);
+    await searcher.goTo(index);
     _arrivedAtMatch();
   }
 
@@ -284,11 +278,7 @@ extension _ScreenSearch on _ReaderScreenState {
           itemCount: matches.length,
           itemBuilder: (context, index) {
             final match = matches[index];
-            final hit = textAround(
-              match.pageText.fullText,
-              match.start,
-              match.end,
-            );
+            final hit = match.hit;
             return ListTile(
               dense: true,
               selected: index == searcher.currentIndex,

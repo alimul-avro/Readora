@@ -458,7 +458,7 @@ extension _ScreenDocuments on _ReaderScreenState {
     await _persistMarkup();
 
     target.lastActiveAt = DateTime.now();
-    searcher.resetTextSearch();
+    searcher.reset();
     searchInput.clear();
     markupController.loadShapes(target.markupController.allShapes);
     markupController.setActive(false);
@@ -744,7 +744,7 @@ extension _ScreenDocuments on _ReaderScreenState {
       );
     }
     if (!mounted) return;
-    searcher.resetTextSearch();
+    searcher.reset();
     searchInput.clear();
     markupController.loadShapes(loadedShapes);
     markupController.setActive(false);
@@ -1111,7 +1111,7 @@ extension _ScreenDocuments on _ReaderScreenState {
       await ImmersiveMode.exit();
     }
     if (!mounted) return;
-    searcher.resetTextSearch();
+    searcher.reset();
     searchInput.clear();
     markupController.clearDocument();
     cleanReading.reset();

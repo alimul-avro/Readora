@@ -481,14 +481,27 @@ extension _ScreenLook on _ReaderScreenState {
   /// Goes to the next page with a picture.
   Future<void> _toPicture(bool forward) async {
     if (!controller.isReady) return;
-    final run = ++_pictureRun;
     final document = controller.document;
+    final reader = _pageReader(document);
+    try {
+      await _lookForPicture(document, reader, forward);
+    } finally {
+      unawaited(reader.close());
+    }
+  }
+
+  Future<void> _lookForPicture(
+    PdfDocument document,
+    PageReader reader,
+    bool forward,
+  ) async {
+    final run = ++_pictureRun;
     final by = forward ? 1 : -1;
     final watch = Stopwatch()..start();
     for (var at = page + by; at >= 1 && at <= count; at += by) {
       List<Rect> places;
       try {
-        places = await findPictures(document.pages[at - 1]);
+        places = await findPictures(await reader.page(at));
       } catch (_) {
         places = const [];
       }

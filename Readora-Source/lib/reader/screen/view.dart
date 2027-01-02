@@ -68,6 +68,13 @@ extension _ScreenView on _ReaderScreenState {
     );
   }
 
+  /// For what reads many pages that aren't shown.
+  PageReader _pageReader(PdfDocument document) => PageReader(
+    document,
+    path: _isLarge() ? localPath : null,
+    password: _passwords[documentId ?? name],
+  );
+
   bool _isLarge() {
     final path = localPath;
     if (path == null) return false;
@@ -215,7 +222,7 @@ extension _ScreenView on _ReaderScreenState {
               _around(this.context),
               redraw: _drawPagesAgain,
             ),
-            searcher.pageTextMatchPaintCallback,
+            searcher.paint,
             (canvas, pageRect, pdfPage) =>
                 paintMarks(canvas, pageRect, pdfPage, _marks),
             (canvas, pageRect, pdfPage) =>

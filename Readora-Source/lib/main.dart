@@ -91,6 +91,7 @@ import 'reader/focus_reader.dart';
 import 'reader/look_settings.dart';
 import 'reader/mode_dialog.dart' show ReadingFilterDialog;
 import 'reader/page_look.dart';
+import 'reader/document_search.dart';
 import 'reader/page_scrollbar.dart';
 import 'reader/ready_pages.dart';
 import 'reader/reader_gestures.dart';
@@ -624,8 +625,10 @@ class _ReaderScreenState extends State<ReaderScreen>
     super.didHaveMemoryPressure();
   }
 
-  late final PdfTextSearcher searcher = PdfTextSearcher(controller)
-    ..addListener(_searchUpdated);
+  late final DocumentSearcher searcher = DocumentSearcher(
+    controller,
+    reader: _pageReader,
+  )..addListener(_searchUpdated);
   final searchInput = TextEditingController();
   bool searchVisible = false;
 

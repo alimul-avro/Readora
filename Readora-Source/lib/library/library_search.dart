@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:pdfrx/pdfrx.dart';
 
 import '../reader/page_reading.dart';
+import '../reader/ready_pages.dart';
 import '../ui/liquid_glass.dart';
 import '../ui/language.dart';
 
@@ -74,6 +75,7 @@ class _LibrarySearchState extends State<_LibrarySearch> {
             'Looking in ${source.name} (${index + 1} of ${widget.sources.length})…',
       );
       PdfDocument? document;
+      PageReader? reader;
       String? path;
       try {
         path = await source.open();
@@ -81,6 +83,7 @@ class _LibrarySearchState extends State<_LibrarySearch> {
         var asked = false;
         document = await PdfDocument.openFile(
           path,
+          useProgressiveLoading: true,
           // Only a password that was typed before. Nothing is asked here.
           passwordProvider: () {
             if (asked || source.password.isEmpty) return null;
@@ -89,22 +92,17 @@ class _LibrarySearchState extends State<_LibrarySearch> {
           },
         );
         var found = 0;
-        for (final page in document.pages.toList()) {
-          final text = await page.loadText();
+        reader = PageReader(document, path: path, password: source.password);
+        for (var page = 1; page <= document.pages.length; page++) {
+          final text = await reader.text(page);
           if (!going()) return;
-          if (text == null) continue;
           final hits = findText(text.fullText, query, most: _mostInOne - found);
           if (hits.isEmpty) continue;
           found += hits.length;
           setState(
             () => _hits.addAll([
               for (final hit in hits)
-                (
-                  id: source.id,
-                  name: source.name,
-                  page: page.pageNumber,
-                  text: hit,
-                ),
+                (id: source.id, name: source.name, page: page, text: hit),
             ]),
           );
           if (found >= _mostInOne) break;
@@ -112,6 +110,7 @@ class _LibrarySearchState extends State<_LibrarySearch> {
       } catch (_) {
         unread++;
       } finally {
+        await reader?.close();
         await document?.dispose();
         if (path != null) source.close(path);
       }

@@ -612,7 +612,7 @@ class MainActivity : FlutterActivity() {
         val name = hex(MessageDigest.getInstance("SHA-256").digest(uri.toString().toByteArray())).take(32)
         val target = File(folder, "doc-$name.pdf")
         val before = fingerprint(uri)
-        if (!(modified(uri) > 0 && target.isFile && recordOf(target).let { it.isFile && it.readText() == "$before\n${target.length()}" })) {
+        if (!(target.isFile && recordOf(target).let { it.isFile && it.readText() == stateOf(target, uri, before) })) {
             makeRoom(folder, target)
             recordOf(target).delete()
             // A viewer that still has the old file open keeps it, and the new one gets its name.
@@ -636,7 +636,7 @@ class MainActivity : FlutterActivity() {
                 deleteQuietly(target)
                 throw error
             }
-            remember(target, before)
+            remember(target, uri, before)
         }
         target.setLastModified(System.currentTimeMillis())
         openCopies.add(target.absolutePath)
@@ -682,8 +682,21 @@ class MainActivity : FlutterActivity() {
     /** Says which state of the document a cached copy has. */
     private fun recordOf(copy: File) = File(copy.path + ".of")
 
-    private fun remember(copy: File, fingerprint: String) =
-        recordOf(copy).writeText("$fingerprint\n${copy.length()}")
+    private fun remember(copy: File, uri: Uri, fingerprint: String) {
+        val state = stateOf(copy, uri, fingerprint)
+        if (state == null) recordOf(copy).delete() else recordOf(copy).writeText(state)
+    }
+
+    /** Null when nothing says when the document changed, so its copy can't be trusted later. */
+    private fun stateOf(copy: File, uri: Uri, fingerprint: String): String? {
+        val time = modified(uri).takeIf { it > 0 } ?: try {
+            // Documents of the gallery and of many file managers only tell it through the file.
+            contentResolver.openFileDescriptor(uri, "r")?.use { Os.fstat(it.fileDescriptor).st_mtime } ?: 0L
+        } catch (_: Exception) {
+            0L
+        }
+        return if (time > 0) "$fingerprint\n${copy.length()}\n$time" else null
+    }
 
     /** Removes the copies that were used longest ago, so that they don't take more than the limit. */
     private fun makeRoom(folder: File, keep: File) {
@@ -816,7 +829,7 @@ class MainActivity : FlutterActivity() {
         }
         if (!append(save, from)) rewrite(save)
         val saved = fingerprint(save.source)
-        remember(File(save.path), saved)
+        remember(File(save.path), save.source, saved)
         return mapOf(
             "uri" to save.source.toString(),
             "name" to (displayName(save.source) ?: save.name),

@@ -890,18 +890,17 @@ extension _ScreenBookmarks on _ReaderScreenState {
       onAction: () => cancelled = true,
     );
     final pages = <List<TextLine>>[];
+    final reader = _pageReader(document);
     try {
-      unawaited(document.readyAll());
-      for (final page in document.pages.toList()) {
-        pages.add(
-          linesOfPage(await page.loadStructuredText(ensureLoaded: true)),
-        );
+      for (var page = 1; page <= document.pages.length; page++) {
+        pages.add(linesOfPage(await reader.text(page)));
         if (cancelled || !mounted || reading != revision) return;
       }
     } catch (_) {
       notice('The text of this PDF could not be read.');
       return;
     } finally {
+      unawaited(reader.close());
       _notifications.dismissById(progress);
     }
     final entries = await Isolate.run(() => findHeadings(pages));

@@ -84,7 +84,6 @@ class DocumentSession {
        ),
        openedAt = DateTime.now(),
        lastActiveAt = DateTime.now() {
-    searcher = PdfTextSearcher(controller);
     markupController = MarkupController();
     saveState = readOnly ? DocumentSaveState.readOnly : DocumentSaveState.saved;
   }
@@ -106,7 +105,6 @@ class DocumentSession {
   int saves = 0;
 
   final PdfViewerController controller;
-  late final PdfTextSearcher searcher;
   final ReadingHistory history;
   late final MarkupController markupController;
 
@@ -197,7 +195,6 @@ class DocumentSession {
 
   /// Disposes session controllers and releases Android staged cache files.
   void dispose({bool releaseAndroidCache = true}) {
-    searcher.dispose();
     markupController.dispose();
     if (releaseAndroidCache && sourceUri != null && localPath != null) {
       unawaited(const AndroidDocuments().release(localPath!));

@@ -46,6 +46,7 @@
 - **Updates on Windows** download only the files that changed, and the version before comes back when a new one doesn't start.
 
 ### Changed
+- On Windows the first page of a PDF over 1 GB shows in about half a second. On Android very large PDFs are copied faster, kept for the next time, and a notice shows that the file is being prepared.
 - **Saving bookmarks** writes only the change, usually a few KB, to the end of the same PDF. Readora no longer rewrites the whole file and no longer keeps copies in a `Readora Backups` folder. Existing backup folders are left as they are.
 - A save is read back and checked. If anything is wrong, the PDF is put back exactly as it was.
 - Adding, renaming and deleting bookmarks shows at once, without loading the PDF again, and can be undone like moving them.
@@ -54,6 +55,7 @@
 - Zooming, turning pages and moving the toolbar no longer rebuild the PDF view.
 
 ### Fixed
+- Search, headings and pictures found nothing in PDFs over 30 MB, and the Windows app ended with an error each time it was closed.
 - Pages set for bookmarks in an earlier session were lost when other bookmark changes were saved.
 - Temporary files of **Save As** and markup export stayed in the Android cache.
 
