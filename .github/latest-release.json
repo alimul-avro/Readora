@@ -1,0 +1,31 @@
+{
+ "tag": "v1.3.0",
+ "day": "2027-01-02T07:51:58Z",
+ "notes": [
+  "Faster with heavy PDFs. A 1.1 GB PDF shows its first page in about half a second on Windows. Search works in very large files and needs little memory.",
+  "Bookmarks, highlights and notes save by themselves into the same PDF, without a copy and without freezing.",
+  "More books: EPUB, MOBI, AZW3, FB2, comics (CBZ, CBT), Word, OpenDocument, text, Markdown and web files without copy protection.",
+  "Screen brightness in the toolbar, and many more reading modes. Make your own modes and profiles, and let them change at night.",
+  "A scrollbar that shows when you need it. Always show it, let it hide, or turn it off (Alt+S).",
+  "New ways to read: two pages, side to side, column by column, text only, one paragraph or word at a time, auto-scroll and reading aloud.",
+  "Highlight, underline, notes and a pen, saved as standard PDF notes. Fill in forms too.",
+  "Pages: thumbnails, turn, delete and reorder, and merge, split or shrink PDFs."
+ ],
+ "files": [
+  {
+   "name": "Readora-v1.3.0-android.apk",
+   "url": "https://github.com/alimul-avro/Readora/releases/download/v1.3.0/Readora-v1.3.0-android.apk",
+   "size": 91368752
+  },
+  {
+   "name": "Readora-v1.3.0-win64-portable.zip",
+   "url": "https://github.com/alimul-avro/Readora/releases/download/v1.3.0/Readora-v1.3.0-win64-portable.zip",
+   "size": 20053466
+  },
+  {
+   "name": "SHA256SUMS.txt",
+   "url": "https://github.com/alimul-avro/Readora/releases/download/v1.3.0/SHA256SUMS.txt",
+   "size": 2654
+  }
+ ]
+}
