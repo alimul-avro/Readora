@@ -928,6 +928,21 @@ extension _ScreenView on _ReaderScreenState {
                 ),
               ),
 
+            if (count > 0 && !markupController.isDrawingToolActive)
+              Positioned(
+                right: 0,
+                bottom: 0,
+                left: Look.sideways.value ? 0 : null,
+                top: Look.sideways.value ? null : safePadding.top,
+                width: Look.sideways.value ? null : PageScrollbar.reach,
+                height: Look.sideways.value ? PageScrollbar.reach : null,
+                child: PageScrollbar(
+                  controller: controller,
+                  shown: ScrollbarShown.fromName(Look.scrollbar.value),
+                  horizontal: Look.sideways.value,
+                ),
+              ),
+
             if (Look.progressLine.value && count > 0)
               Positioned(
                 left: 0,
@@ -1568,6 +1583,10 @@ extension _ScreenView on _ReaderScreenState {
         _toggleSound();
       case ReaderShortcutAction.lookSettings:
         unawaited(_showLook());
+      case ReaderShortcutAction.scrollbar:
+        final next = ScrollbarShown.fromName(Look.scrollbar.value).next;
+        Look.scrollbar.value = next.name;
+        notice('Scrollbar: ${tr(next.label)}');
       case ReaderShortcutAction.toolbarSet:
         _toggleToolbarSet();
       case ReaderShortcutAction.screenBrighter:

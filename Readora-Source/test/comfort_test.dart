@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:readora/core/look.dart';
 import 'package:readora/core/natural_order.dart';
 import 'package:readora/core/preferences.dart';
+import 'package:readora/core/services/update_widgets.dart';
 import 'package:readora/platform/sounds.dart';
 import 'package:readora/reader/comfort.dart';
 import 'package:readora/reader/focus_reader.dart';
@@ -76,6 +77,24 @@ void main() {
       }
       expect(most, inInclusiveRange(500, 32767), reason: name);
     }
+  });
+
+  testWidgets('the app fills the window under all layers around it', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        builder: (_, child) => UpdateGate(
+          active: false,
+          bengali: false,
+          beforeRestart: () async {},
+          child: ComfortLayer(child: child!),
+        ),
+        home: const Scaffold(),
+      ),
+    );
+    expect(tester.getSize(find.byType(ComfortLayer)), const Size(800, 600));
+    expect(tester.getSize(find.byType(Scaffold)), const Size(800, 600));
   });
 
   testWidgets('touches are locked until the button is held', (tester) async {

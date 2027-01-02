@@ -104,6 +104,7 @@ enum ReaderShortcutAction {
   oneHanded('For one hand', ShortcutGroup.view, allowInLibrary: true),
   toggleFullScreen('Full screen', ShortcutGroup.view),
   toggleToolbar('Show or hide the toolbar', ShortcutGroup.view),
+  scrollbar('Show or hide the scrollbar', ShortcutGroup.view),
   escape('Close or leave', ShortcutGroup.view),
   toggleBookmarkCurrentPage(
     'Add or remove a bookmark here',
@@ -428,6 +429,9 @@ abstract final class ReaderShortcuts {
       KeyCombo(LogicalKeyboardKey.arrowDown, alt: true),
     ],
     ReaderShortcutAction.lowestLight: [KeyCombo(LogicalKeyboardKey.f9)],
+    ReaderShortcutAction.scrollbar: [
+      KeyCombo(LogicalKeyboardKey.keyS, alt: true),
+    ],
     ReaderShortcutAction.nextProfile: [
       KeyCombo(LogicalKeyboardKey.keyU, control: true, shift: true),
     ],

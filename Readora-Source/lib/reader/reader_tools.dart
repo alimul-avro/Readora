@@ -300,8 +300,7 @@ extension _ReaderTools on _ReaderScreenState {
       }
       if (!pages.containsKey(mark.page)) {
         try {
-          pages[mark.page] = await controller.document.pages[mark.page - 1]
-              .loadStructuredText(ensureLoaded: true);
+          pages[mark.page] = await controller.document.readText(mark.page);
         } catch (_) {
           pages[mark.page] = null;
         }
@@ -343,9 +342,8 @@ extension _ReaderTools on _ReaderScreenState {
       message: 'Looking for the contents page…',
       kind: ReadoraNotificationKind.progress,
     );
-    Future<List<PageRow>> rowsOf(int page) async => rowsOfPage(
-      await document.pages[page - 1].loadStructuredText(ensureLoaded: true),
-    );
+    Future<List<PageRow>> rowsOf(int page) async =>
+        rowsOfPage(await document.readText(page));
     final contents = <ContentsLine>[];
     var after = 0;
     int? offset;
@@ -684,11 +682,7 @@ extension _ReaderTools on _ReaderScreenState {
     }
     try {
       return sentencesOf(
-        paragraphsOf(
-          await controller.document.pages[page - 1].loadStructuredText(
-            ensureLoaded: true,
-          ),
-        ),
+        paragraphsOf(await controller.document.readText(page)),
       );
     } catch (_) {
       return const [];
@@ -790,9 +784,7 @@ extension _ReaderTools on _ReaderScreenState {
     }
     final document = controller.document;
     try {
-      final text = await document.pages[number - 1].loadStructuredText(
-        ensureLoaded: true,
-      );
+      final text = await document.readText(number);
       if (!mounted || page != number || controller.document != document) return;
       final plain = text.fullText.trim();
       _update(
@@ -967,6 +959,7 @@ extension _ReaderTools on _ReaderScreenState {
         ReaderShortcutAction.timeLeft,
         checked: _showTimeLeft,
       ),
+      action('Show or hide the scrollbar', ReaderShortcutAction.scrollbar),
       action(
         'Turn pages from side to side',
         ReaderShortcutAction.sideways,

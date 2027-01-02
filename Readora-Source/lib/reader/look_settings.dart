@@ -12,6 +12,7 @@ import '../platform/sounds.dart';
 import '../ui/language.dart';
 import '../ui/liquid_glass.dart';
 import 'mode_dialog.dart';
+import 'page_scrollbar.dart';
 import 'reader_shortcuts.dart';
 import 'reading_filters.dart';
 import 'text_look.dart';
@@ -482,6 +483,9 @@ List<(String, IconData, List<Widget>)> _sections(BuildContext context) => [
     'Toolbar and full screen',
     Icons.space_dashboard_outlined,
     [
+      _pick('Scrollbar', Look.scrollbar.value, {
+        for (final shown in ScrollbarShown.values) shown.name: shown.label,
+      }, (name) => Look.scrollbar.value = name),
       _slide(Look.buttonScale, 'Size of the buttons', .8, 1.5),
       _slide(Look.toolbarOpacity, 'How solid it is', .3, 1),
       _on(Look.buttonNames, 'Names below the buttons'),

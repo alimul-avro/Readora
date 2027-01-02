@@ -78,6 +78,7 @@ The list is in `lib/reader/reader_shortcuts.dart`.
 | Next reading mode | `Ctrl+Shift+D` |
 | Brighter screen | `Alt+↑` |
 | Darker screen | `Alt+↓` |
+| Show or hide the scrollbar | `Alt+S` |
 | Lowest brightness and back | `F9` |
 | Look and comfort | – |
 | Profiles | – |

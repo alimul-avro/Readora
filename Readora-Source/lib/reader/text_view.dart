@@ -7,6 +7,7 @@ import 'package:pdfrx/pdfrx.dart';
 import '../core/look.dart';
 import '../core/preferences.dart';
 import 'page_reading.dart';
+import 'ready_pages.dart';
 import 'text_look.dart';
 import '../ui/language.dart';
 
@@ -90,11 +91,7 @@ class _TextViewState extends State<TextView> {
   Future<void> _load(int page) async {
     List<Paragraph> text;
     try {
-      text = paragraphsOf(
-        await widget.document.pages[page - 1].loadStructuredText(
-          ensureLoaded: true,
-        ),
-      );
+      text = paragraphsOf(await widget.document.readText(page));
     } catch (_) {
       text = const [];
     }

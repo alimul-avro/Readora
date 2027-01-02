@@ -22,6 +22,24 @@ extension _ScreenDocuments on _ReaderScreenState {
     if (!hasDocument && !_settled.isCompleted) _settled.complete();
   }
 
+  /// The copy of a document that Readora works with. The first time, a heavy PDF takes some seconds.
+  Future<AndroidStagedDocument> _staged(Uri uri) async {
+    String? progress;
+    final patience = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted) return;
+      progress = _notifications.notify(
+        message: 'Getting the file ready…',
+        kind: ReadoraNotificationKind.progress,
+      );
+    });
+    try {
+      return await const AndroidDocuments().materialize(uri);
+    } finally {
+      patience.cancel();
+      if (progress case final id?) _notifications.dismissById(id);
+    }
+  }
+
   Future<void> _handleActivatedDocuments(
     List<ActivatedDocument> docs, {
     required bool warmStart,
@@ -55,7 +73,7 @@ extension _ScreenDocuments on _ReaderScreenState {
         try {
           _update(() => busy = true);
           await const AndroidDocuments().persistRead(uri);
-          final staged = await const AndroidDocuments().materialize(uri);
+          final staged = await _staged(uri);
           await _applyDocument(
             uri: uri,
             path: staged.path,
@@ -243,7 +261,7 @@ extension _ScreenDocuments on _ReaderScreenState {
       if (Platform.isAndroid) {
         final picked = await const AndroidDocuments().openDocument();
         if (picked == null) return;
-        final staged = await const AndroidDocuments().materialize(picked.uri);
+        final staged = await _staged(picked.uri);
         await _applyDocument(
           uri: picked.uri,
           path: staged.path,
@@ -305,7 +323,7 @@ extension _ScreenDocuments on _ReaderScreenState {
       _update(() => busy = true);
       try {
         await const AndroidDocuments().persistRead(uri);
-        final staged = await const AndroidDocuments().materialize(uri);
+        final staged = await _staged(uri);
         await _applyDocument(
           uri: uri,
           path: staged.path,
@@ -892,7 +910,7 @@ extension _ScreenDocuments on _ReaderScreenState {
         );
       } else if (uri.scheme == 'content') {
         await const AndroidDocuments().persistRead(uri);
-        final staged = await const AndroidDocuments().materialize(uri);
+        final staged = await _staged(uri);
         await _applyDocument(
           uri: uri,
           path: staged.path,

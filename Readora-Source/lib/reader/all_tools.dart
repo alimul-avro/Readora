@@ -31,9 +31,19 @@ List<ReaderMenuAction> findTools(List<ReaderMenuAction> tools, String query) {
   }
   // Those whose own name begins with it come first.
   final first = words.first;
+  final whole = words.join(' ');
+  int rank(ReaderMenuAction tool) {
+    final names = [foldText(tool.label).text, foldText(tr(tool.label)).text];
+    return names.any((name) => name.replaceAll('…', '') == whole)
+        ? 0
+        : names.any((name) => name.startsWith(first))
+        ? 1
+        : 2;
+  }
+
+  final ranks = {for (final tool in found) tool: rank(tool)};
   return [
-    ...found.where((tool) => foldText(tool.label).text.startsWith(first)),
-    ...found.where((tool) => !foldText(tool.label).text.startsWith(first)),
+    for (var i = 0; i < 3; i++) ...found.where((tool) => ranks[tool] == i),
   ];
 }
 

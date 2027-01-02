@@ -723,8 +723,8 @@ extension _ScreenBookmarks on _ReaderScreenState {
     String? title;
     final opened = revision, current = page;
     try {
-      final text = await controller.document.pages[current - 1]
-          .loadStructuredText(ensureLoaded: true)
+      final text = await controller.document
+          .readText(current)
           .timeout(const Duration(milliseconds: 800));
       title = headingOfPage(linesOfPage(text));
     } catch (_) {
@@ -891,6 +891,7 @@ extension _ScreenBookmarks on _ReaderScreenState {
     );
     final pages = <List<TextLine>>[];
     try {
+      unawaited(document.readyAll());
       for (final page in document.pages.toList()) {
         pages.add(
           linesOfPage(await page.loadStructuredText(ensureLoaded: true)),

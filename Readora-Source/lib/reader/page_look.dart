@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:pdfrx/pdfrx.dart';
 
 import '../core/look.dart';
+import 'ready_pages.dart';
 
 /// Draws what makes a page look like paper: its grain, its corners and its edges.
 abstract final class PageLook {
@@ -233,7 +234,7 @@ List<Rect> picturesIn(
 
 /// Where the pictures of [page] are, from 0 to 1.
 Future<List<Rect>> findPictures(PdfPage page, {bool darkPage = false}) async {
-  final target = page.isLoaded ? page : await page.ensureLoaded();
+  final target = await page.document.readyPage(page.pageNumber);
   final text = await target.loadStructuredText();
   const width = 180;
   final image = await target.render(

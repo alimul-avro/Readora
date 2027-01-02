@@ -30,6 +30,7 @@ extension _ScreenSearch on _ReaderScreenState {
 
   /// Marks what matches [query]. Without [go], the page stays where it is.
   void _showMatches(String query, {bool go = true}) {
+    unawaited(controller.document.readyAll(from: page));
     searcher.startTextSearch(
       _patternOf(query),
       goToFirstMatch: go,

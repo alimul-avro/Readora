@@ -430,6 +430,39 @@ extension _ScreenSettings on _ReaderScreenState {
                           color: scheme.primary,
                         ),
                       ),
+                      ListenableBuilder(
+                        listenable: _prefs,
+                        builder: (context, _) => ListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                          ),
+                          title: const Text('Scrollbar'),
+                          subtitle: const Text(
+                            'Comes when the pages move or the pointer is near the edge.',
+                            style: TextStyle(fontSize: 11),
+                          ),
+                          trailing: DropdownButton<ScrollbarShown>(
+                            value: ScrollbarShown.fromName(
+                              Look.scrollbar.value,
+                            ),
+                            isDense: true,
+                            underline: const SizedBox.shrink(),
+                            items: [
+                              for (final shown in ScrollbarShown.values)
+                                DropdownMenuItem(
+                                  value: shown,
+                                  child: Text(shown.label),
+                                ),
+                            ],
+                            onChanged: (shown) {
+                              if (shown != null) {
+                                Look.scrollbar.value = shown.name;
+                              }
+                            },
+                          ),
+                        ),
+                      ),
                       SwitchListTile(
                         dense: true,
                         contentPadding: const EdgeInsets.symmetric(

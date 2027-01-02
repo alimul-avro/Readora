@@ -121,6 +121,8 @@ class _ComfortLayerState extends State<ComfortLayer> {
     onPointerHover: _touched,
     onPointerSignal: _touched,
     child: Stack(
+      // Without this it would be as small as the empty boxes in it, and nothing could be seen.
+      fit: StackFit.expand,
       textDirection: TextDirection.ltr,
       children: [
         ValueListenableBuilder(

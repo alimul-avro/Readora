@@ -104,6 +104,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   flutter::DartProject project(L"data");
   project.set_dart_entrypoint_arguments(std::move(command_line_arguments));
 
+  // The first page shows in a third of the time, as Impeller prepares its shaders at each start.
+  project.set_impeller_switch(flutter::ImpellerSwitch::Disabled);
   const bool become_primary = !explicit_new_window || primary_hwnd == nullptr;
   FlutterWindow window(project, become_primary);
   Win32Window::Point origin(10, 10);

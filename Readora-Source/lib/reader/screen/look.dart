@@ -106,9 +106,7 @@ extension _ScreenLook on _ReaderScreenState {
     if (Look.scanMode.value.isEmpty || !controller.isReady) return;
     final document = controller.document;
     try {
-      final text = await document.pages[page - 1].loadStructuredText(
-        ensureLoaded: true,
-      );
+      final text = await document.readText(page);
       if (!mounted ||
           !controller.isReady ||
           !identical(document, controller.document)) {
@@ -339,8 +337,7 @@ extension _ScreenLook on _ReaderScreenState {
 
   /// The columns of a page, where the viewer has them.
   Future<List<Rect>> _columns(int number) async {
-    final target = controller.document.pages[number - 1];
-    final text = await target.loadStructuredText(ensureLoaded: true);
+    final text = await controller.document.readText(number);
     final loaded = controller.document.pages[number - 1];
     final rect = controller.layout.pageLayouts[number - 1];
     return [
@@ -533,9 +530,7 @@ extension _ScreenLook on _ReaderScreenState {
       context,
       first: page,
       count: count,
-      load: (page) async => paragraphsOf(
-        await document.pages[page - 1].loadStructuredText(ensureLoaded: true),
-      ),
+      load: (page) async => paragraphsOf(await document.readText(page)),
     );
     if (read != null && mounted) await goTo(read);
   }

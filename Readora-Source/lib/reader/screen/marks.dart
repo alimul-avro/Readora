@@ -104,9 +104,7 @@ extension _ScreenMarks on _ReaderScreenState {
     }
     final document = controller.document;
     try {
-      final text = await document.pages[mark.page - 1].loadStructuredText(
-        ensureLoaded: true,
-      );
+      final text = await document.readText(mark.page);
       if (!mounted || !controller.isReady || controller.document != document) {
         return;
       }

@@ -618,7 +618,7 @@ class MainActivity : FlutterActivity() {
             // A viewer that still has the old file open keeps it, and the new one gets its name.
             target.delete()
             try {
-                contentResolver.openInputStream(uri)?.use { input ->
+                if (!copyFile(uri, target)) contentResolver.openInputStream(uri)?.use { input ->
                     FileOutputStream(target).use { output ->
                         val buffer = ByteArray(TRANSFER_BUFFER)
                         while (true) {
@@ -648,19 +648,52 @@ class MainActivity : FlutterActivity() {
         )
     }
 
+    /**
+     * Lets Android copy a real file by itself, which is much faster for a heavy PDF than reading and
+     * writing it here. Returns false when the provider only streams.
+     */
+    private fun copyFile(uri: Uri, target: File): Boolean {
+        val descriptor = try {
+            contentResolver.openFileDescriptor(uri, "r")
+        } catch (_: Exception) {
+            null
+        } ?: return false
+        descriptor.use {
+            val size = it.statSize
+            if (size <= 0) return false
+            val input = FileInputStream(it.fileDescriptor).channel
+            FileOutputStream(target).channel.use { output ->
+                var done = 0L
+                while (done < size) {
+                    if (openingCancelled) throw IllegalStateException("Opening was cancelled.")
+                    val count = try {
+                        input.transferTo(done, minOf(size - done, COPY_PART), output)
+                    } catch (_: IOException) {
+                        return false
+                    }
+                    if (count <= 0) return false
+                    done += count
+                }
+            }
+        }
+        return true
+    }
+
     /** Says which state of the document a cached copy has. */
     private fun recordOf(copy: File) = File(copy.path + ".of")
 
     private fun remember(copy: File, fingerprint: String) =
         recordOf(copy).writeText("$fingerprint\n${copy.length()}")
 
-    /** Removes the copies that were used longest ago, so that they never take more than CACHE_LIMIT. */
+    /** Removes the copies that were used longest ago, so that they don't take more than the limit. */
     private fun makeRoom(folder: File, keep: File) {
         var total = 0L
+        // A phone with much room keeps very large PDFs too, so that they open at once the next time.
+        val limit = (cacheDir.usableSpace / 8).coerceIn(CACHE_LIMIT, LARGE_CACHE_LIMIT)
         val copies = folder.listFiles { file -> file.name.endsWith(".pdf") && file != keep && file.path !in openCopies } ?: return
         for (file in copies.sortedByDescending { it.lastModified() }) {
             total += file.length()
-            if (total > CACHE_LIMIT) {
+            if (total > limit) {
                 recordOf(file).delete()
                 deleteQuietly(file)
             }
@@ -1038,6 +1071,8 @@ class MainActivity : FlutterActivity() {
         const val STAGING_FOLDER = "readora-staging"
         const val STAGING_MAX_AGE_MS = 14L * 24L * 60L * 60L * 1000L
         const val CACHE_LIMIT = 512L * 1024L * 1024L
+        const val LARGE_CACHE_LIMIT = 4096L * 1024L * 1024L
+        const val COPY_PART = 32L * 1024L * 1024L
         const val FINGERPRINT_PART = 64L * 1024L
         const val APPEND_LIMIT = 32L * 1024L * 1024L
     }

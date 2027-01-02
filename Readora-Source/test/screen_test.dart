@@ -16,6 +16,7 @@ import 'package:readora/core/look.dart';
 import 'package:readora/core/preferences.dart';
 import 'package:readora/main.dart';
 import 'package:readora/markup/text_marks.dart';
+import 'package:readora/reader/page_scrollbar.dart';
 import 'package:readora/reader/reading_filters.dart';
 import 'package:readora/storage/reader_database.dart';
 import 'package:readora/workspace/work_journal.dart';
@@ -297,6 +298,17 @@ void main() {
     await tool('Full screen');
     await tool('Full screen');
     await tool('Next picture');
+    await tool('Show or hide the scrollbar');
+    expect(Look.scrollbar.value, 'always');
+    await tester.sendKeyEvent(LogicalKeyboardKey.home);
+    await settle();
+    final bar = tester.getRect(find.byType(PageScrollbar));
+    await tester.dragFrom(
+      bar.topRight + const Offset(-6, 20),
+      Offset(0, bar.height),
+    );
+    await settle();
+    expect(find.textContaining('4 / 4'), findsWidgets);
     await tool('Skim through');
     expect(find.text('Read here'), findsOneWidget);
     await tester.tap(find.text('Read here'));

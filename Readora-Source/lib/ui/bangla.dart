@@ -1,7 +1,16 @@
 /// The texts of Readora in Bangla. `{}` stands for a part that changes, such as a number or a name,
 /// and the parts keep their order. With `~` in front, the parts themselves are translated too.
 const bangla = <String, String>{
+  'Getting the file ready…': 'ফাইল তৈরি হচ্ছে…',
   // Look and comfort
+  'Scrollbar': 'স্ক্রলবার',
+  'Hides by itself': 'নিজে থেকে লুকায়',
+  'Always shown': 'সবসময় দেখাবে',
+  'Hidden': 'লুকানো',
+  'Show or hide the scrollbar': 'স্ক্রলবার দেখান বা লুকান',
+  'Comes when the pages move or the pointer is near the edge.':
+      'পাতা নড়লে বা পয়েন্টার কিনারার কাছে এলে দেখা যায়।',
+  '~Scrollbar: {}': 'স্ক্রলবার: {}',
   'This book has no text.': 'এই বইয়ে কোনো লেখা নেই।',
   'Fonts, spacing and modes…': 'ফন্ট, ফাঁক ও মোড…',
   'One paragraph or word…': 'এক অনুচ্ছেদ বা এক শব্দ…',

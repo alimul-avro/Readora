@@ -17,7 +17,11 @@ FlutterWindow::FlutterWindow(const flutter::DartProject& project,
                              bool is_primary)
     : project_(project), is_primary_(is_primary) {}
 
-FlutterWindow::~FlutterWindow() {}
+FlutterWindow::~FlutterWindow() {
+  // Messages that come while Flutter closes must not reach a controller that is half gone, which
+  // crashed Readora each time it was closed.
+  Destroy();
+}
 
 bool FlutterWindow::OnCreate() {
   if (!Win32Window::OnCreate()) {
@@ -219,7 +223,9 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
 
   switch (message) {
     case WM_FONTCHANGE:
-      flutter_controller_->engine()->ReloadSystemFonts();
+      if (flutter_controller_) {
+        flutter_controller_->engine()->ReloadSystemFonts();
+      }
       break;
   }
 

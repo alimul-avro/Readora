@@ -3,6 +3,7 @@
 ## Unreleased — Readora 1.3.0: Faster with Heavy PDFs
 
 ### Added
+- **A scrollbar** at the edge of the page. It shows when you scroll or point at the edge, and the number of the page while you drag it. In Settings it can always be shown, hide by itself or stay off; `Alt+S` changes it too.
 - **Brightness, all around:** slide along the left edge, or Ctrl+Alt and the mouse wheel. Readora can keep a brightness of its own, one for the night and one for each PDF, go darker than the screen can, dim when you stop reading, and set all monitors together.
 - **Your own reading modes** from two colors, with strength, contrast, warmth and less blue light. Save them, share them as a short code, mark favorites, and see your page in each mode first. Pictures can keep their colors in dark modes.
 - **Modes that change by themselves:** at night by the clock, with the app theme, in dark rooms or while the phone saves power, and own modes for folders, scans and comics.

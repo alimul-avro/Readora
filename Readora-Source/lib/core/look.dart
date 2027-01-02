@@ -101,6 +101,7 @@ abstract final class Look {
   static const modeByTap = Choice('mode_by_tap', false);
   static const clock = Choice('full_clock', false);
   static const progressLine = Choice('progress_line', false);
+  static const scrollbar = Choice('scrollbar', 'auto');
   static const chapterName = Choice('full_chapter', false);
   static const startFull = Choice('start_full', false);
 
@@ -132,7 +133,14 @@ abstract final class Look {
     darkEdges, sideways, paperTurn, font, letterGap, wordGap, justify,
     boldStarts, marginLeft, marginRight, textPages, bookMode, blink, distance,
     bigPointer, leftHanded, gestures, toolbarSet, buttonScale, toolbarOpacity,
-    buttonNames, quickRow, modeByTap, clock, progressLine, chapterName, sound,
+    buttonNames,
+    quickRow,
+    modeByTap,
+    clock,
+    progressLine,
+    scrollbar,
+    chapterName,
+    sound,
     soundLevel, turnSound, turnVibration, quiet,
   ];
 

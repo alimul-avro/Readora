@@ -274,6 +274,7 @@ class _UpdateGateState extends State<UpdateGate> {
           ? _ready(context, asks: step == UpdateStep.ask)
           : null;
       return Stack(
+        fit: StackFit.expand,
         children: [
           child!,
           if (card != null)

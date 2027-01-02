@@ -91,6 +91,8 @@ import 'reader/focus_reader.dart';
 import 'reader/look_settings.dart';
 import 'reader/mode_dialog.dart' show ReadingFilterDialog;
 import 'reader/page_look.dart';
+import 'reader/page_scrollbar.dart';
+import 'reader/ready_pages.dart';
 import 'reader/reader_gestures.dart';
 import 'reader/reading_info.dart';
 import 'reader/skim_view.dart';
