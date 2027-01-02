@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart' hide Text;
 
+import '../core/look.dart';
+import '../core/preferences.dart';
 import '../platform/screen_light.dart';
 import '../ui/language.dart';
 import '../ui/liquid_glass.dart';
@@ -49,7 +51,7 @@ class _ScreenLightButtonsState extends State<ScreenLightButtons> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _light,
+    listenable: Listenable.merge([_light, Preferences.instance]),
     builder: (context, _) {
       final level = _light.level;
       final percent = level == null ? null : (level * 100).round();
@@ -65,13 +67,17 @@ class _ScreenLightButtonsState extends State<ScreenLightButtons> {
           tooltip: tip('Darker screen', ReaderShortcutAction.screenDarker),
           size: widget.size,
           iconSize: widget.iconSize,
-          onPressed: level == null || level <= ScreenLight.least
+          onPressed:
+              (level ?? 0) <= ScreenLight.least &&
+                  Look.dim.value >= Look.mostDim
               ? null
               : () => unawaited(_light.change(-ScreenLight.step)),
         ),
         GlassPageChip(
           label: percent == null
               ? '–'
+              : Look.dim.value > 0
+              ? '−${(Look.dim.value * 100).round()}'
               : widget.vertical
               ? '$percent'
               : '$percent%',
@@ -84,7 +90,7 @@ class _ScreenLightButtonsState extends State<ScreenLightButtons> {
           tooltip: tip('Brighter screen', ReaderShortcutAction.screenBrighter),
           size: widget.size,
           iconSize: widget.iconSize,
-          onPressed: level == null || level >= 1
+          onPressed: (level ?? 1) >= 1 && Look.dim.value <= 0
               ? null
               : () => unawaited(_light.change(ScreenLight.step)),
         ),
@@ -105,7 +111,7 @@ Future<void> showScreenLight(BuildContext context) {
     // The page stays as it is, to judge the brightness by it.
     barrierColor: Colors.transparent,
     builder: (context) => ListenableBuilder(
-      listenable: light,
+      listenable: Listenable.merge([light, Preferences.instance]),
       builder: (context, _) {
         final level = light.level;
         return GlassDialog(
@@ -138,6 +144,21 @@ Future<void> showScreenLight(BuildContext context) {
                     ],
                   ),
                 ),
+              Material(
+                type: MaterialType.transparency,
+                child: Row(
+                  children: [
+                    const SizedBox(width: 96, child: Text('Even darker')),
+                    Expanded(
+                      child: Slider(
+                        value: Look.dim.value.clamp(0, Look.mostDim),
+                        max: Look.mostDim,
+                        onChanged: (next) => Look.dim.value = next,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
               if (!light.unavailable)
                 Text(
                   Platform.isAndroid
@@ -148,6 +169,11 @@ Future<void> showScreenLight(BuildContext context) {
             ],
           ),
           actions: [
+            if (!light.unavailable)
+              TextButton(
+                onPressed: () => unawaited(light.toggleLowest()),
+                child: const Text('Lowest and back'),
+              ),
             if (light.own)
               TextButton(
                 onPressed: () => unawaited(light.followDevice()),

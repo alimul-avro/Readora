@@ -447,7 +447,9 @@ extension _ScreenPanels on _ReaderScreenState {
 
   _PanelBox? _panelBox(BoxConstraints c, bool wide, EdgeInsets safePadding) {
     const margin = GlassTokens.margin;
-    final topToolbarClearance = _toolbarOccupiesTopBand ? 64.0 : 0.0;
+    final topToolbarClearance = _toolbarOccupiesTopBand
+        ? 64.0 + _barExtra
+        : 0.0;
     final topFloor = safePadding.top + margin + topToolbarClearance;
     final bottomCeiling = c.maxHeight - safePadding.bottom - margin;
     final availHeight = math.max(

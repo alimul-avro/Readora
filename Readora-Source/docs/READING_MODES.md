@@ -21,3 +21,10 @@ Implemented in `lib/reader/reading_filters.dart` and opened via the Reading Tool
 
 - Applied strictly to `_buildViewer(context)` via `ColorFiltered` — toolbars, bookmarks, search, dialogs, and saved PDF files remain untouched.
 - Persisted globally in SQLite `settings['reading_brightness']` and `settings['reading_filter']`.
+
+## Own modes and changes by themselves
+
+- `ReadingFilterSettings` also has own colors, strength, contrast, warmth, less blue light and letters without color noise. `code` and `fromCode` turn all of it into a short text for storing and sharing.
+- `_shownFilters` in `lib/reader/screen/look.dart` decides what is seen: the night mode, then that of the PDF, its folder, scans, and the usual one.
+- `lib/reader/page_look.dart` draws paper, edges and corners, and finds pictures so that they keep their colors.
+- All choices are in `lib/core/look.dart`, and `Look.snapshot` is what a profile keeps.

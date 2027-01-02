@@ -35,6 +35,8 @@ import 'core/app_lock.dart';
 import 'core/app_lock_settings.dart';
 import 'core/app_version.dart';
 import 'core/fold_text.dart';
+import 'core/look.dart';
+import 'core/natural_order.dart';
 import 'core/preference_widgets.dart';
 import 'core/preferences.dart';
 import 'core/problems.dart';
@@ -82,6 +84,17 @@ import 'reader/shortcut_settings.dart';
 import 'reader/reader_chrome_state.dart';
 import 'reader/reader_shortcuts.dart';
 import 'platform/screen_light.dart';
+import 'platform/senses.dart';
+import 'platform/sounds.dart';
+import 'reader/comfort.dart';
+import 'reader/focus_reader.dart';
+import 'reader/look_settings.dart';
+import 'reader/mode_dialog.dart' show ReadingFilterDialog;
+import 'reader/page_look.dart';
+import 'reader/reader_gestures.dart';
+import 'reader/reading_info.dart';
+import 'reader/skim_view.dart';
+import 'reader/text_look.dart';
 import 'reader/reading_filters.dart';
 import 'reader/reading_toolbar.dart';
 import 'reader/toolbar_visibility.dart';
@@ -108,6 +121,7 @@ part 'reader/screen/search.dart';
 part 'reader/screen/marks.dart';
 part 'reader/screen/panels.dart';
 part 'reader/screen/view.dart';
+part 'reader/screen/look.dart';
 
 /// Done when the first page, or the library, can be seen.
 final Completer<void> _settled = Completer<void>();
@@ -229,7 +243,9 @@ class _ReadoraAppState extends State<ReadoraApp> {
         black: preferences.black,
         contrast: preferences.contrast,
       ),
-      themeMode: themeMode,
+      themeMode: Look.nightTheme.value && Look.isNight(DateTime.now())
+          ? ThemeMode.dark
+          : themeMode,
       home: ReaderScreen(
         database: database,
         themeMode: themeMode,
@@ -241,15 +257,17 @@ class _ReadoraAppState extends State<ReadoraApp> {
         active: _isFirstWindow,
         bengali: Language.isBangla,
         beforeRestart: database.close,
-        child: AppLockGate(
-          lock: lock,
-          child: preferences.calm
-              ? MediaQuery(
-                  data: MediaQuery.of(context)
-                      .copyWith(disableAnimations: true),
-                  child: child ?? const SizedBox.shrink(),
-                )
-              : child ?? const SizedBox.shrink(),
+        child: ComfortLayer(
+          child: AppLockGate(
+            lock: lock,
+            child: preferences.calm
+                ? MediaQuery(
+                    data: MediaQuery.of(context)
+                        .copyWith(disableAnimations: true),
+                    child: child ?? const SizedBox.shrink(),
+                  )
+                : child ?? const SizedBox.shrink(),
+          ),
         ),
       ),
     );
@@ -425,6 +443,34 @@ class _ReaderScreenState extends State<ReaderScreen>
   /// The filters that were chosen last, for PDFs that have none of their own.
   ReadingFilterSettings _lastFilters = const ReadingFilterSettings();
   bool _ownFilters = false;
+
+  /// What the night mode and the modes that come by themselves go by.
+  bool _night = false;
+  bool _isScan = false;
+  bool _darkAround = false;
+  bool _savingPower = false;
+  bool? _clockNight;
+  String _shownLook = '';
+  Timer? _lookTimer;
+  Timer? _lightTimer;
+  Timer? _viewTimer;
+
+  /// The brightness of the screen for this PDF.
+  double? _pdfLight;
+  late final KeptPictures _keptPictures = KeptPictures(_drawPagesAgain);
+
+  /// Reading one column after the other, and whether a tap has zoomed into one.
+  bool _byColumns = false;
+  bool _zoomedIn = false;
+  int _pictureRun = 0;
+  bool _openingNext = false;
+  bool _startedFull = false;
+  bool _lookStarted = false;
+
+  /// The page that turns over like paper now.
+  (ui.Image, bool, int)? _turning;
+  int _turns = 0;
+  bool get _paged => singlePage || Look.sideways.value;
   bool _twoPages = false;
   bool _volumeKeys = false;
   (String, String)? _storedView;
@@ -530,6 +576,11 @@ class _ReaderScreenState extends State<ReaderScreen>
     _loadBookmarkDragSetting();
     _loadReadora2Preferences();
     _prefs.addListener(_onPreferences);
+    ScreenLight.instance.onChosen = _keepLight;
+    Senses.onLight = _onLight;
+    Senses.onShake = () {
+      if (mounted && hasDocument) _gesture('shake');
+    };
     _listenToWindow();
     unawaited(
       WidgetsBinding.instance.waitUntilFirstFrameRasterized.then((_) {
@@ -587,10 +638,13 @@ class _ReaderScreenState extends State<ReaderScreen>
     if (state == AppLifecycleState.hidden) {
       _pageWatch.stop();
       _rest();
+      unawaited(Sounds.follow(resting: true));
     }
     if (state == AppLifecycleState.resumed) {
       _pageWatch.start();
       _wake();
+      unawaited(Sounds.follow(resting: false));
+      if (_lookTimer != null) unawaited(_lookAround());
       unawaited(_lookForChanges());
     }
     if (state == AppLifecycleState.inactive ||
@@ -614,7 +668,13 @@ class _ReaderScreenState extends State<ReaderScreen>
     unawaited(_activationService.dispose());
     _stopReading();
     _prefs.removeListener(_onPreferences);
+    ScreenLight.instance.onChosen = null;
+    Senses.onLight = Senses.onShake = null;
+    _keptPictures.clear();
     for (final timer in [
+      _lookTimer,
+      _lightTimer,
+      _viewTimer,
       _sleepTimer,
       _memoryTimer,
       _keepTimer,
@@ -730,7 +790,7 @@ class _ReaderScreenState extends State<ReaderScreen>
                       right: 16,
                       top: readerOpen
                           ? safePadding.top +
-                                (_toolbarOccupiesTopBand ? 68 : 12)
+                                (_toolbarOccupiesTopBand ? 68 + _barExtra : 12)
                           : safePadding.top + 58,
                       child: Align(
                         alignment: Alignment.topCenter,

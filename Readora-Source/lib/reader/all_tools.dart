@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../core/fold_text.dart';
+import '../core/look.dart';
 import '../core/preferences.dart';
 import '../ui/liquid_glass.dart';
 import 'reader_shortcuts.dart';
@@ -171,7 +172,7 @@ class _AllToolsState extends State<_AllTools> {
   }
 }
 
-/// Lets the user choose which buttons the toolbar has.
+/// Lets the user choose which buttons the toolbar has, and their order.
 Future<void> showToolbarButtons(BuildContext context) => showDialog<void>(
   context: context,
   builder: (context) => ListenableBuilder(
@@ -182,29 +183,39 @@ Future<void> showToolbarButtons(BuildContext context) => showDialog<void>(
         height: MediaQuery.sizeOf(context).height * .6,
         child: Material(
           type: MaterialType.transparency,
-          child: ListView(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              SegmentedButton<String>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(value: 'reading', label: Text('For reading')),
+                  ButtonSegment(value: 'study', label: Text('For study')),
+                ],
+                selected: {
+                  Look.toolbarSet.value == 'study' ? 'study' : 'reading',
+                },
+                onSelectionChanged: (chosen) =>
+                    Look.toolbarSet.value = chosen.first,
+              ),
               const Padding(
-                padding: EdgeInsets.fromLTRB(6, 0, 6, 6),
+                padding: EdgeInsets.fromLTRB(6, 8, 6, 6),
                 child: Text(
-                  'Everything stays in the menu with the three dots.',
+                  'Drag to change the order. Everything stays in the menu with the three dots.',
                   style: TextStyle(fontSize: 12),
                 ),
               ),
-              for (final MapEntry(:key, :value) in toolbarButtons.entries)
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 6),
-                  title: Text(value),
-                  value: !Preferences.instance.hiddenTools.contains(key),
-                  onChanged: (shown) =>
-                      Preferences.instance.showTool(key, shown ?? true),
-                ),
+              Expanded(child: _buttonList()),
             ],
           ),
         ),
       ),
       actions: [
+        if (Preferences.instance.toolOrder.isNotEmpty)
+          TextButton(
+            onPressed: () => Preferences.instance.toolOrder = const [],
+            child: const Text('Usual order'),
+          ),
         FilledButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Done'),
@@ -213,3 +224,36 @@ Future<void> showToolbarButtons(BuildContext context) => showDialog<void>(
     ),
   ),
 );
+
+Widget _buttonList() {
+  final prefs = Preferences.instance;
+  final names = {
+    for (final name in prefs.toolOrder)
+      if (toolbarButtons.containsKey(name)) name,
+    ...toolbarButtons.keys,
+  }.toList();
+  return ReorderableListView.builder(
+    buildDefaultDragHandles: false,
+    itemCount: names.length,
+    onReorderItem: (from, to) {
+      names.insert(to, names.removeAt(from));
+      prefs.toolOrder = names;
+    },
+    itemBuilder: (context, index) {
+      final name = names[index];
+      return CheckboxListTile(
+        key: ValueKey(name),
+        dense: true,
+        contentPadding: const EdgeInsets.symmetric(horizontal: 6),
+        controlAffinity: ListTileControlAffinity.leading,
+        title: Text(toolbarButtons[name]!),
+        secondary: ReorderableDragStartListener(
+          index: index,
+          child: const Icon(Icons.drag_handle_rounded, size: 20),
+        ),
+        value: !prefs.hiddenTools.contains(name),
+        onChanged: (shown) => prefs.showTool(name, shown ?? true),
+      );
+    },
+  );
+}

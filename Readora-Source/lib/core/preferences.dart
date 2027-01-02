@@ -72,6 +72,33 @@ class Preferences extends ChangeNotifier {
   void _set(String name, Object? value) {
     if (_values[name] == value) return;
     _values[name] = value;
+    _stored();
+  }
+
+  /// For the choices of `Look`. A whole number also counts where a broken one is expected.
+  T read<T extends Object>(String name, T normal) => switch (_values[name]) {
+    final T value => value,
+    final num value when normal is double => value.toDouble() as T,
+    _ => normal,
+  };
+
+  Object? raw(String name) => _values[name];
+
+  /// Stores several at once. Null makes one normal again.
+  void write(Map<String, Object?> values) {
+    var changed = false;
+    for (final MapEntry(:key, :value) in values.entries) {
+      if (_values[key] == value) continue;
+      changed = true;
+      value == null ? _values.remove(key) : _values[key] = value;
+    }
+    if (changed) _stored();
+  }
+
+  /// Something that isn't stored has changed, such as the time of day.
+  void touch() => notifyListeners();
+
+  void _stored() {
     notifyListeners();
     _save?.call(key, jsonEncode(_values)).catchError((_) {});
   }
@@ -108,12 +135,21 @@ class Preferences extends ChangeNotifier {
   set panelBeside(bool value) => _set('panel_beside', value);
 
   // Tools
-  Set<String> get hiddenTools => _list('hidden_tools').toSet();
+  //
+  // There are two toolbars, one for reading and one for study.
+  String get _toolbar => _get('toolbar_set', '') == 'study' ? '_study' : '';
+  Set<String> get hiddenTools =>
+      _toolbar.isNotEmpty && _values['hidden_tools_study'] == null
+      ? const {'rotate', 'theme', 'bubble', 'fit', 'screenLight'}
+      : _list('hidden_tools$_toolbar').toSet();
   void showTool(String name, bool shown) {
-    final next = hiddenTools;
+    final next = {...hiddenTools};
     shown ? next.remove(name) : next.add(name);
-    _set('hidden_tools', next.toList());
+    _set('hidden_tools$_toolbar', next.toList());
   }
+
+  List<String> get toolOrder => _list('toolbar_order$_toolbar');
+  set toolOrder(List<String> names) => _set('toolbar_order$_toolbar', names);
 
   /// How often each tool was used, for the short menu.
   Map<String, int> get toolUse => {
@@ -125,6 +161,10 @@ class Preferences extends ChangeNotifier {
   };
   void countTool(String name) {
     final next = toolUse;
+    _values['recent_tools'] = [
+      name,
+      ..._list('recent_tools').where((other) => other != name),
+    ].take(5).toList();
     next[name] = (next[name] ?? 0) + 1;
     // Old habits fade.
     if (next[name]! > 200) next.updateAll((_, count) => count ~/ 2);

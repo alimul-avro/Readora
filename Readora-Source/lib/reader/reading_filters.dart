@@ -1,8 +1,13 @@
+import 'dart:convert';
+import 'dart:math' as math;
+import 'dart:ui' as ui;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart' hide Text;
 
-import '../ui/liquid_glass.dart';
-import '../ui/language.dart';
+import '../core/look.dart';
+import '../core/preferences.dart';
 
 /// Visual reading filters applied strictly to the rendered PDF viewport.
 ///
@@ -64,50 +69,267 @@ enum PdfReadingFilter {
   }
 }
 
-/// Persistent PDF brightness and reading filter preferences.
+/// A reading mode that the person made from two colors.
+typedef OwnColors = ({int paper, int ink});
+
+/// How the pages look: the reading mode and what is changed on top of it.
 class ReadingFilterSettings {
   const ReadingFilterSettings({
     this.brightness = defaultBrightness,
     this.filter = PdfReadingFilter.normal,
+    this.own,
+    this.strength = 1,
+    this.contrast = 1,
+    this.warmth = 0,
+    this.lessBlue = 0,
+    this.clean = false,
   });
+
+  /// Reads what [code] wrote, also when a person typed it. Null when it isn't one.
+  static ReadingFilterSettings? fromCode(String code) {
+    final List<int> b;
+    try {
+      b = base64Url.decode(base64Url.normalize(code.trim()));
+    } on FormatException {
+      return null;
+    }
+    if (b.length != 15 || b[0] != 1 || _sum(b.take(14)) != b[14]) return null;
+    if (b[1] >= PdfReadingFilter.values.length) return null;
+    return ReadingFilterSettings(
+      filter: PdfReadingFilter.values[b[1]],
+      strength: (b[3] / 100).clamp(0, 1),
+      warmth: (b[5] / 100 - 1).clamp(-1, 1),
+      lessBlue: (b[6] / 100).clamp(0, 1),
+      clean: b[7] & 1 != 0,
+      own: b[7] & 2 == 0
+          ? null
+          : (
+              paper: b[8] << 16 | b[9] << 8 | b[10],
+              ink: b[11] << 16 | b[12] << 8 | b[13],
+            ),
+    ).copyWith(brightness: b[2] / 100, contrast: b[4] / 100);
+  }
+
+  static int _sum(Iterable<int> bytes) =>
+      bytes.fold(7, (sum, byte) => (sum * 31 + byte) & 0xFF);
+
+  /// Everything in 20 letters, to store it or to share it.
+  String get code {
+    final bytes = [
+      1,
+      filter.index,
+      (brightness * 100).round(),
+      (strength * 100).round(),
+      (contrast * 100).round(),
+      (warmth * 100).round() + 100,
+      (lessBlue * 100).round(),
+      (clean ? 1 : 0) | (own == null ? 0 : 2),
+      for (final color in [own?.paper ?? 0, own?.ink ?? 0])
+        for (final shift in const [16, 8, 0]) color >> shift & 0xFF,
+    ];
+    return base64Url.encode([...bytes, _sum(bytes)]);
+  }
 
   static const double minBrightness = 0.45;
   static const double maxBrightness = 1.35;
   static const double defaultBrightness = 1.0;
 
+  static const double minContrast = .6, maxContrast = 1.8;
+
   final double brightness;
   final PdfReadingFilter filter;
 
+  /// Used instead of [filter] when it isn't null.
+  final OwnColors? own;
+
+  /// How much of the mode is used, from 0 to 1.
+  final double strength;
+  final double contrast;
+
+  /// From -1, which is cool, to 1.
+  final double warmth;
+  final double lessBlue;
+
+  /// Takes the colors off letters, so that they get plainly black.
+  final bool clean;
+
   bool get isDefault =>
-      (brightness - defaultBrightness).abs() < 0.005 &&
-      filter == PdfReadingFilter.normal;
+      (brightness - defaultBrightness).abs() < 0.005 && _isPlain;
+
+  bool get _isPlain =>
+      own == null &&
+      (filter == PdfReadingFilter.normal || strength < .005) &&
+      (contrast - 1).abs() < .005 &&
+      warmth.abs() < .005 &&
+      lessBlue < .005 &&
+      !clean;
+
+  bool get dark => switch (own) {
+    final own? => _light(own.paper) < _light(own.ink),
+    null => filter.dark,
+  };
+
+  static double _light(int color) =>
+      _seen[0] * (color >> 16 & 0xFF) +
+      _seen[1] * (color >> 8 & 0xFF) +
+      _seen[2] * (color & 0xFF);
 
   ReadingFilterSettings copyWith({
     double? brightness,
     PdfReadingFilter? filter,
+    OwnColors? own,
+    double? strength,
+    double? contrast,
+    double? warmth,
+    double? lessBlue,
+    bool? clean,
   }) => ReadingFilterSettings(
     brightness: (brightness ?? this.brightness).clamp(
       minBrightness,
       maxBrightness,
     ),
     filter: filter ?? this.filter,
+    // Choosing one of the usual modes leaves the own colors.
+    own: own ?? (filter == null ? this.own : null),
+    strength: strength ?? this.strength,
+    contrast: (contrast ?? this.contrast).clamp(minContrast, maxContrast),
+    warmth: warmth ?? this.warmth,
+    lessBlue: lessBlue ?? this.lessBlue,
+    clean: clean ?? this.clean,
   );
 
   /// Builds a combined 5x4 color matrix for [ColorFiltered], returning `null`
   /// when no transformation is needed (zero GPU overhead in default mode).
-  ColorFilter? buildColorFilter() => switch (colorMatrix()) {
-    final matrix? => ColorFilter.matrix(matrix),
-    null => null,
-  };
+  ColorFilter? buildColorFilter({int help = 0}) =>
+      switch (colorMatrix(help: help)) {
+        final matrix? => ColorFilter.matrix(matrix),
+        null => null,
+      };
 
-  List<double>? colorMatrix() {
-    if (isDefault) return null;
-    final base = _matrixForFilter(filter);
+  /// [help] is 1 for people who mix up red and green, and 2 for blue and yellow.
+  List<double>? colorMatrix({int help = 0}) {
+    if (isDefault && help == 0) return null;
     final b = brightness.clamp(minBrightness, maxBrightness);
-    if ((b - 1.0).abs() < 0.005) {
-      return base;
+    var matrix = _isPlain ? identity : _mode;
+    if (help != 0) matrix = _after(matrix, _colorHelp(help));
+    if (clean) matrix = _after(matrix, _withoutColorNoise);
+    if ((contrast - 1).abs() >= .005) {
+      matrix = _after(_strong(contrast, around: 128), matrix);
     }
-    return _scaleBrightness(base, b);
+    if (warmth.abs() >= .005 || lessBlue >= .005) {
+      final w = math.max(0.0, warmth), cool = math.max(0.0, -warmth);
+      matrix = _after(
+        _scale(
+          1 - .25 * cool,
+          (1 - .12 * w - .07 * cool) * (1 - .28 * lessBlue),
+          (1 - .42 * w) * (1 - .85 * lessBlue),
+        ),
+        matrix,
+      );
+    }
+    return (b - 1.0).abs() < 0.005 ? matrix : _scaleBrightness(matrix, b);
+  }
+
+  static const identity = <double>[
+    1, 0, 0, 0, 0, //
+    0, 1, 0, 0, 0, //
+    0, 0, 1, 0, 0, //
+    0, 0, 0, 1, 0, //
+  ];
+
+  List<double> get _mode {
+    final full = switch (own) {
+      final own? when dark => _night(own.paper, own.ink),
+      final own? => _tint(own.paper, own.ink),
+      null => _matrixForFilter(filter),
+    };
+    return strength >= .995 ? full : between(identity, full, strength);
+  }
+
+  /// A matrix on the way from [a] to [b].
+  static List<double> between(List<double> a, List<double> b, double way) => [
+    for (var i = 0; i < 20; i++) a[i] + (b[i] - a[i]) * way,
+  ];
+
+  /// What makes a picture look as it is once it goes through a dark mode. Null in the other
+  /// modes, and where the mode leaves only one color.
+  List<double>? pictureMatrix() {
+    if (!dark || _isPlain) return null;
+    final m = _mode;
+    double at(int row, int column) => m[row * 5 + column];
+    double minor(int r, int c) {
+      final rows = [0, 1, 2]..remove(r), columns = [0, 1, 2]..remove(c);
+      return at(rows[0], columns[0]) * at(rows[1], columns[1]) -
+          at(rows[0], columns[1]) * at(rows[1], columns[0]);
+    }
+
+    final size =
+        at(0, 0) * minor(0, 0) -
+        at(0, 1) * minor(0, 1) +
+        at(0, 2) * minor(0, 2);
+    if (size.abs() < .02) return null;
+    final back = [
+      for (var row = 0; row < 3; row++)
+        for (var column = 0; column < 3; column++)
+          ((row + column).isEven ? 1 : -1) * minor(column, row) / size,
+    ];
+    return [
+      for (var row = 0; row < 3; row++) ...[
+        for (var column = 0; column < 3; column++) back[row * 3 + column],
+        0.0,
+        -[for (var i = 0; i < 3; i++) back[row * 3 + i] * m[i * 5 + 4]]
+            .reduce((a, b) => a + b),
+      ],
+      0, 0, 0, 1, 0, //
+    ];
+  }
+
+  /// First [b], then [a].
+  static List<double> _after(List<double> a, List<double> b) => [
+    for (var row = 0; row < 3; row++)
+      for (var column = 0; column < 5; column++)
+        a[row * 5] * b[column] +
+            a[row * 5 + 1] * b[5 + column] +
+            a[row * 5 + 2] * b[10 + column] +
+            (column == 4 ? a[row * 5 + 4] : 0),
+    0, 0, 0, 1, 0, //
+  ];
+
+  static List<double> _scale(double r, double g, double b) => [
+    r, 0, 0, 0, 0, //
+    0, g, 0, 0, 0, //
+    0, 0, b, 0, 0, //
+    0, 0, 0, 1, 0, //
+  ];
+
+  /// Scans and some fonts have colored edges around black letters.
+  static final List<double> _withoutColorNoise = _after(
+    _strong(1.25),
+    between(_matrixForFilter(PdfReadingFilter.grayscale), identity, .25),
+  );
+
+  /// Moves the difference that isn't seen into colors that are seen.
+  static List<double> _colorHelp(int kind) {
+    final seen = kind == 1
+        ? const [.367, .861, -.228, .280, .673, .047, -.012, .043, .969]
+        : const [1.256, -.077, -.179, -.078, .931, .148, .005, .691, .304];
+    final move = kind == 1
+        ? const [0, 0, 0, .7, 1, 0, .7, 0, 1]
+        : const [1, 0, .7, 0, 1, .7, 0, 0, 0];
+    return [
+      for (var row = 0; row < 3; row++) ...[
+        for (var column = 0; column < 3; column++)
+          (row == column ? 1.0 : 0.0) +
+              [
+                for (var i = 0; i < 3; i++)
+                  move[row * 3 + i] *
+                      ((i == column ? 1 : 0) - seen[i * 3 + column]),
+              ].reduce((a, b) => a + b),
+        0.0,
+        0.0,
+      ],
+      0, 0, 0, 1, 0, //
+    ];
   }
 
   static List<double> _matrixForFilter(PdfReadingFilter mode) => switch (mode) {
@@ -116,11 +338,12 @@ class ReadingFilterSettings {
     PdfReadingFilter.softGray ||
     PdfReadingFilter.green ||
     PdfReadingFilter.blue ||
-    PdfReadingFilter.rose => _tint(mode),
+    PdfReadingFilter.rose => _tint(mode._paper, mode._ink),
     PdfReadingFilter.black ||
     PdfReadingFilter.midnight ||
-    PdfReadingFilter.forest => _night(mode),
-    PdfReadingFilter.amber || PdfReadingFilter.red => _twoColors(mode),
+    PdfReadingFilter.forest => _night(mode._paper, mode._ink),
+    PdfReadingFilter.amber ||
+    PdfReadingFilter.red => _twoColors(mode._paper, mode._ink),
     PdfReadingFilter.contrast => _strong(1.5),
     PdfReadingFilter.eInk => _strong(1.3, gray: true),
     PdfReadingFilter.normal => const <double>[
@@ -239,7 +462,8 @@ class ReadingFilterSettings {
   };
 
   static List<double> _between(
-    PdfReadingFilter mode,
+    int paper,
+    int ink,
     double Function(int row, int column) part,
   ) {
     double channel(int color, int row) =>
@@ -247,38 +471,40 @@ class ReadingFilterSettings {
     return [
       for (var row = 0; row < 3; row++) ...[
         for (var column = 0; column < 3; column++)
-          (channel(mode._paper, row) - channel(mode._ink, row)) /
-              255 *
-              part(row, column),
+          (channel(paper, row) - channel(ink, row)) / 255 * part(row, column),
         0.0,
-        channel(mode._ink, row),
+        channel(ink, row),
       ],
       0, 0, 0, 1, 0, //
     ];
   }
 
   /// White becomes the paper and black the ink. Colors stay.
-  static List<double> _tint(PdfReadingFilter mode) =>
-      _between(mode, (row, column) => row == column ? 1 : 0);
+  static List<double> _tint(int paper, int ink) =>
+      _between(paper, ink, (row, column) => row == column ? 1 : 0);
 
   /// The same for a dark paper. Colors keep their hue, which turning them around alone would change.
-  static List<double> _night(PdfReadingFilter mode) =>
-      _between(mode, (row, column) => 2 / 3 - (row == column ? 1 : 0));
+  static List<double> _night(int paper, int ink) =>
+      _between(paper, ink, (row, column) => 2 / 3 - (row == column ? 1 : 0));
 
   /// Only the paper, the ink and what is between them.
-  static List<double> _twoColors(PdfReadingFilter mode) =>
-      _between(mode, (_, column) => _seen[column]);
+  static List<double> _twoColors(int paper, int ink) =>
+      _between(paper, ink, (_, column) => _seen[column]);
 
   /// How bright red, green and blue look.
   static const _seen = [0.2126, 0.7152, 0.0722];
 
-  /// [strength] times the contrast, around a light gray so that thin letters get darker.
-  static List<double> _strong(double strength, {bool gray = false}) => [
+  /// [strength] times the contrast, usually around white so that thin letters get darker.
+  static List<double> _strong(
+    double strength, {
+    bool gray = false,
+    double around = 255,
+  }) => [
     for (var row = 0; row < 3; row++) ...[
       for (var column = 0; column < 3; column++)
         strength * (gray ? _seen[column] : (row == column ? 1 : 0)),
       0.0,
-      255 * (1 - strength),
+      around * (1 - strength),
     ],
     0, 0, 0, 1, 0, //
   ];
@@ -341,171 +567,6 @@ extension _LetExt<T> on T {
   R let<R>(R Function(T) block) => block(this);
 }
 
-/// Compact Liquid Glass dialog/popover for adjusting PDF brightness & reading
-/// filters without affecting the rest of the application UI.
-class ReadingFilterDialog extends StatelessWidget {
-  const ReadingFilterDialog({
-    super.key,
-    required this.settings,
-    required this.onChanged,
-  });
-
-  final ReadingFilterSettings settings;
-  final ValueChanged<ReadingFilterSettings> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final pct = (settings.brightness * 100).round();
-
-    return GlassDialog(
-      title: Row(
-        children: [
-          Icon(Icons.tune_rounded, size: 20, color: scheme.primary),
-          const SizedBox(width: 8),
-          const Expanded(child: Text('Reading Display & Filters')),
-          if (!settings.isDefault)
-            TextButton(
-              onPressed: () => onChanged(const ReadingFilterSettings()),
-              child: const Text('Reset'),
-            ),
-        ],
-      ),
-      content: ConstrainedBox(
-        constraints: BoxConstraints(
-          maxWidth: 420,
-          maxHeight: MediaQuery.sizeOf(context).height * .6,
-        ),
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Row(
-                children: [
-                  Text(
-                    'PDF Brightness',
-                    style: TextStyle(
-                      fontSize: 13,
-                      fontWeight: FontWeight.w600,
-                      color: scheme.onSurface,
-                    ),
-                  ),
-                  const Spacer(),
-                  Text(
-                    '$pct%',
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w700,
-                      color: scheme.primary,
-                      fontFeatures: const [FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Row(
-                children: [
-                  GlassIconButton(
-                    icon: Icons.brightness_low,
-                    tooltip: 'Decrease brightness',
-                    size: 32,
-                    iconSize: 18,
-                    onPressed:
-                        settings.brightness >
-                            ReadingFilterSettings.minBrightness + 0.01
-                        ? () => onChanged(
-                            settings.copyWith(
-                              brightness: settings.brightness - 0.1,
-                            ),
-                          )
-                        : null,
-                  ),
-                  Expanded(
-                    child: Slider(
-                      value: settings.brightness,
-                      min: ReadingFilterSettings.minBrightness,
-                      max: ReadingFilterSettings.maxBrightness,
-                      divisions: 18,
-                      label: tr('$pct%'),
-                      onChanged: (v) =>
-                          onChanged(settings.copyWith(brightness: v)),
-                    ),
-                  ),
-                  GlassIconButton(
-                    icon: Icons.brightness_high,
-                    tooltip: 'Increase brightness',
-                    size: 32,
-                    iconSize: 18,
-                    onPressed:
-                        settings.brightness <
-                            ReadingFilterSettings.maxBrightness - 0.01
-                        ? () => onChanged(
-                            settings.copyWith(
-                              brightness: settings.brightness + 0.1,
-                            ),
-                          )
-                        : null,
-                  ),
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                'PDF Reading Mode',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: scheme.onSurface,
-                ),
-              ),
-              for (final dark in const [false, true]) ...[
-                const SizedBox(height: 8),
-                Text(
-                  dark ? 'For the night' : 'For the day',
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: scheme.onSurfaceVariant,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    for (final mode in PdfReadingFilter.values)
-                      if (mode.dark == dark)
-                        ChoiceChip(
-                          avatar: Icon(mode.icon, size: 16),
-                          label: Text(mode.label),
-                          selected: settings.filter == mode,
-                          onSelected: (_) =>
-                              onChanged(settings.copyWith(filter: mode)),
-                        ),
-                  ],
-                ),
-              ],
-              const SizedBox(height: 12),
-              Text(
-                'Filters adjust only the PDF viewport. Toolbars, bookmarks, and saved PDF files remain unchanged.',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: scheme.onSurfaceVariant,
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-      actions: [
-        FilledButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Done'),
-        ),
-      ],
-    );
-  }
-}
-
 /// Draws its child through [filter]. The child stays as it is when the filter changes, so no page
 /// is drawn again.
 class FilterLayer extends SingleChildRenderObjectWidget {
@@ -555,4 +616,85 @@ class _RenderFilterLayer extends RenderProxyBox {
       oldLayer: layer as ColorFilterLayer?,
     );
   }
+}
+
+/// A [FilterLayer] for [settings] that goes softly from one mode to the next, and makes letters
+/// thicker when that is chosen.
+class ReadingFilter extends StatefulWidget {
+  const ReadingFilter({super.key, required this.settings, required this.child});
+
+  final ReadingFilterSettings settings;
+  final Widget? child;
+
+  @override
+  State<ReadingFilter> createState() => _ReadingFilterState();
+}
+
+class _ReadingFilterState extends State<ReadingFilter>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _way = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 350),
+    value: 1,
+  );
+  late List<double>? _to = _wanted;
+  List<double>? _from;
+
+  List<double>? get _wanted =>
+      widget.settings.colorMatrix(help: Look.colorHelp.value);
+
+  void _follow() {
+    final next = _wanted;
+    if (listEquals(next, _to)) return;
+    final now = _now;
+    _to = next;
+    if (!Look.softModes.value || MediaQuery.disableAnimationsOf(context)) {
+      _way.value = 1;
+      return;
+    }
+    _from = now;
+    _way.forward(from: 0);
+  }
+
+  List<double>? get _now {
+    if (_way.value >= 1) return _to;
+    const plain = ReadingFilterSettings.identity;
+    return ReadingFilterSettings.between(
+      _from ?? plain,
+      _to ?? plain,
+      Curves.easeInOut.transform(_way.value),
+    );
+  }
+
+  @override
+  void dispose() {
+    _way.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Preferences.instance,
+    builder: (context, child) {
+      _follow();
+      final thicker = Look.boldLetters.value;
+      return AnimatedBuilder(
+        animation: _way,
+        builder: (context, child) => FilterLayer(
+          filter: switch (_now) {
+            final matrix? => ColorFilter.matrix(matrix),
+            null => null,
+          },
+          child: child,
+        ),
+        // Dark lines grow into the light around them.
+        child: ImageFiltered(
+          enabled: thicker > .01,
+          imageFilter: ui.ImageFilter.erode(radiusX: thicker, radiusY: thicker),
+          child: child,
+        ),
+      );
+    },
+    child: widget.child,
+  );
 }

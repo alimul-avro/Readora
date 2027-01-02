@@ -5,6 +5,25 @@ extension _ScreenView on _ReaderScreenState {
   Color _canvasColor(BuildContext context) =>
       Theme.of(context).scaffoldBackgroundColor;
 
+  /// The color around the pages.
+  Color _around(BuildContext context) => Look.backdrop.value.isNotEmpty
+      ? Colors.transparent
+      : Look.canvas.value >= 0
+      ? Color(0xFF000000 | Look.canvas.value)
+      : _canvasColor(context);
+
+  /// What lies behind the pages when the person chose a picture.
+  Widget _backdrop(BuildContext context) => Image.file(
+    File(Look.backdrop.value),
+    fit: BoxFit.cover,
+    cacheWidth:
+        (MediaQuery.sizeOf(context).width *
+                MediaQuery.devicePixelRatioOf(context))
+            .ceil(),
+    gaplessPlayback: true,
+    errorBuilder: (_, _, _) => const SizedBox.shrink(),
+  );
+
   Widget _buildViewer(BuildContext context) {
     if (_restoringTabs || _viewerClosed) {
       _viewer = null;
@@ -18,7 +37,9 @@ extension _ScreenView on _ReaderScreenState {
       singlePage,
       markupController.active,
       markupController.isDrawingToolActive,
-      _canvasColor(context),
+      _around(context),
+      PageLook.key,
+      Look.gesture('double'),
       _imageBytes,
       _prefs.effort,
       _asleep,
@@ -26,6 +47,15 @@ extension _ScreenView on _ReaderScreenState {
       _twoPages,
       _viewLocked,
     );
+    final night = _isNight(context);
+    final shown = (_night = night, _shownFilters).$2;
+    if (_shownLook != shown.code) {
+      final first = _shownLook.isEmpty;
+      _shownLook = shown.code;
+      if (!first && (Look.keepPictures.value || Look.keepDarkPages.value)) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _drawPagesAgain());
+      }
+    }
     if (_viewer == null || _viewerFor != builtFor) {
       _viewerFor = builtFor;
       _viewer = _createViewer(context);
@@ -34,10 +64,7 @@ extension _ScreenView on _ReaderScreenState {
       container: true,
       label: tr('Page $page of $count'),
       value: _spokenPage,
-      child: FilterLayer(
-        filter: _readingFilters.buildColorFilter(),
-        child: _viewer,
-      ),
+      child: ReadingFilter(settings: shown, child: _viewer),
     );
   }
 
@@ -67,17 +94,31 @@ extension _ScreenView on _ReaderScreenState {
         initialPageNumber: page,
         controller: controller,
         params: PdfViewerParams(
-          backgroundColor: _canvasColor(context),
-          pageDropShadow: BoxShadow(
-            color: Colors.black.withValues(alpha: .16),
-            blurRadius: 6,
-            offset: const Offset(0, 2),
-          ),
+          backgroundColor: _around(context),
+          pageDropShadow: PageLook.shadow
+              ? BoxShadow(
+                  color: Colors.black.withValues(alpha: .16),
+                  blurRadius: 6,
+                  offset: const Offset(0, 2),
+                )
+              : null,
           layoutStrategy: _twoPages
-              ? FacingPagesLayout(fitMode: viewMode.fitMode)
-              : SequentialPagesLayout(fitMode: viewMode.fitMode),
+              ? FacingPagesLayout(
+                  margin: PageLook.gap,
+                  fitMode: viewMode.fitMode,
+                )
+              : SequentialPagesLayout(
+                  scrollDirection: Look.sideways.value
+                      ? Axis.horizontal
+                      : Axis.vertical,
+                  spacing: PageLook.gap,
+                  margin: PageLook.gap,
+                  fitMode: Look.sideways.value
+                      ? PdfFitMode.fit
+                      : viewMode.fitMode,
+                ),
           onKey: _onViewerKey,
-          paging: singlePage ? const PdfPaging() : null,
+          paging: _paged ? const PdfPaging() : null,
           panAxis: _crop != null || _viewLocked
               ? PanAxis.vertical
               : PanAxis.free,
@@ -127,6 +168,12 @@ extension _ScreenView on _ReaderScreenState {
             },
           ),
           onGeneralTap: (context, controller, details) {
+            if (details.type == PdfViewerGeneralTapType.doubleTap &&
+                !markupController.active &&
+                Look.gesture('double') == 'column') {
+              unawaited(_zoomToColumn(details.documentPosition));
+              return true;
+            }
             if (details.type == PdfViewerGeneralTapType.tap &&
                 !markupController.active) {
               final mark = _markAtPosition(details.documentPosition);
@@ -155,6 +202,19 @@ extension _ScreenView on _ReaderScreenState {
             return true;
           },
           pagePaintCallbacks: [
+            if (Look.keepPictures.value || Look.keepDarkPages.value)
+              (canvas, pageRect, pdfPage) {
+                if (_shownFilters.pictureMatrix() case final matrix?) {
+                  _keptPictures.paint(canvas, pageRect, pdfPage, matrix);
+                }
+              },
+            (canvas, pageRect, pdfPage) => PageLook.paint(
+              canvas,
+              pageRect,
+              pdfPage.pageNumber,
+              _around(this.context),
+              redraw: _drawPagesAgain,
+            ),
             searcher.pageTextMatchPaintCallback,
             (canvas, pageRect, pdfPage) =>
                 paintMarks(canvas, pageRect, pdfPage, _marks),
@@ -200,6 +260,11 @@ extension _ScreenView on _ReaderScreenState {
               _openingViewer = false;
             }
             _keepDocuments();
+            unawaited(_lookForScan());
+            if (Look.startFull.value && !_startedFull && !immersive) {
+              unawaited(toggleImmersive());
+            }
+            _startedFull = true;
             _pageWatch
               ..reset()
               ..start();
@@ -361,7 +426,7 @@ extension _ScreenView on _ReaderScreenState {
           immersive: immersive,
           busy: busy,
           viewMode: viewMode,
-          singlePage: singlePage,
+          singlePage: _paged,
           rotationQuarterTurns: rotationQuarterTurns,
           glassMode: glassMode,
           isDarkTheme: isDarkTheme,
@@ -494,7 +559,11 @@ extension _ScreenView on _ReaderScreenState {
               _dragToolbar(delta, constraints.biggest, safePadding),
           onDragEnd: () => _endToolbarDrag(constraints.biggest, safePadding),
           explorerVisible: _explorerVisible,
-          filterActive: !_readingFilters.isDefault,
+          filterActive: !_shownFilters.isDefault,
+          onNextMode: () {
+            toolbarVisibility.onToolbarInteraction();
+            _nextMode();
+          },
           readOnly: _activeReadOnly,
           tools: _favoriteTools(),
           hidden: _prefs.hiddenTools,
@@ -797,14 +866,133 @@ extension _ScreenView on _ReaderScreenState {
 
         return Stack(
           children: [
+            if (Look.backdrop.value.isNotEmpty)
+              Positioned.fill(child: _backdrop(context)),
+
             // Rotates ONLY the PDF display; application chrome stays upright.
             Positioned.fill(
               left: beside ? box.left + box.width + GlassTokens.margin : 0,
               child: RotatedBox(
                 quarterTurns: rotationQuarterTurns,
-                child: _buildViewer(context),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    _buildViewer(context),
+                    if (_turning case (final image, final forward, final turn))
+                      IgnorePointer(
+                        child: ReadingFilter(
+                          settings: _shownFilters,
+                          child: PaperTurn(
+                            key: ValueKey(turn),
+                            image: image,
+                            forward: forward,
+                            onDone: () {
+                              if (_turning?.$3 == turn) {
+                                _update(() => _turning = null);
+                              }
+                            },
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
               ),
             ),
+
+            if (Look.darkEdges.value > 0)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        radius: 1.05,
+                        stops: const [.45, 1],
+                        colors: [
+                          Colors.transparent,
+                          Colors.black.withValues(
+                            alpha: Look.darkEdges.value * .9,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+
+            if (!markupController.active)
+              Positioned.fill(
+                child: ReaderGestures(
+                  onSlide: _slide,
+                  onAction: _gesture,
+                  atTop: _isAtTop,
+                ),
+              ),
+
+            if (Look.progressLine.value && count > 0)
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 2.5,
+                child: IgnorePointer(
+                  child: LinearProgressIndicator(
+                    value: page / count,
+                    minHeight: 2.5,
+                    backgroundColor: Colors.transparent,
+                  ),
+                ),
+              ),
+
+            if ((immersive || inCleanReading) &&
+                (Look.clock.value || Look.chapterName.value))
+              Positioned(
+                left: 10,
+                right: 10,
+                top:
+                    safePadding.top +
+                    (_toolbarOccupiesTopBand ? 66 + _barExtra : 6),
+                child: ReadingInfo(
+                  chapter: Look.chapterName.value ? _chapter : '',
+                  page: '$page / $count',
+                ),
+              ),
+
+            if (Look.quickRow.value && toolbarExpanded && !_autoScrolling)
+              if (_recentTools() case final recent when recent.isNotEmpty)
+                Positioned(
+                  left: Look.leftHanded.value ? 12 : null,
+                  right: Look.leftHanded.value ? null : 12,
+                  bottom: safePadding.bottom + 60,
+                  child: GlassSurface(
+                    tier: GlassTier.clear,
+                    borderRadius: 14,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        for (final tool in recent)
+                          TextButton(
+                            onPressed: tool.onSelected,
+                            style: TextButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                              ),
+                            ),
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 104),
+                              child: Text(
+                                tool.label,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
 
             if (_autoScrolling)
               Positioned(
@@ -838,7 +1026,8 @@ extension _ScreenView on _ReaderScreenState {
             if (!inCleanReading && toolbarVisibility.visible)
               if (_timeLeftText case final text?)
                 Positioned(
-                  left: 12,
+                  left: Look.leftHanded.value ? null : 12,
+                  right: Look.leftHanded.value ? 12 : null,
                   // Above the tabs.
                   bottom: safePadding.bottom + 60,
                   child: IgnorePointer(
@@ -965,7 +1154,9 @@ extension _ScreenView on _ReaderScreenState {
               ),
               Positioned(
                 right: GlassTokens.margin,
-                top: safePadding.top + (_toolbarOccupiesTopBand ? 70 : 14),
+                top:
+                    safePadding.top +
+                    (_toolbarOccupiesTopBand ? 70 + _barExtra : 14),
                 width: math.min(
                   360,
                   constraints.maxWidth - GlassTokens.margin * 2,
@@ -1010,7 +1201,7 @@ extension _ScreenView on _ReaderScreenState {
                 left: GlassTokens.margin,
                 right: GlassTokens.margin,
                 top: _toolbarOccupiesTopBand
-                    ? safePadding.top + 62
+                    ? safePadding.top + 62 + _barExtra
                     : safePadding.top + 10,
                 child: Center(
                   child: ConstrainedBox(
@@ -1348,9 +1539,37 @@ extension _ScreenView on _ReaderScreenState {
       case ReaderShortcutAction.openFilters:
         unawaited(_showReadingFiltersDialog());
       case ReaderShortcutAction.nextReadingMode:
-        final next = _readingFilters.filter.next;
-        unawaited(_setReadingFilters(_readingFilters.copyWith(filter: next)));
-        notice('Reading mode: ${tr(next.label)}');
+        _nextMode();
+      case ReaderShortcutAction.lowestLight:
+        unawaited(ScreenLight.instance.toggleLowest());
+      case ReaderShortcutAction.focusReading:
+        unawaited(_showFocusReader());
+      case ReaderShortcutAction.skimPages:
+        unawaited(_skim());
+      case ReaderShortcutAction.columnMode:
+        unawaited(_toggleColumns());
+      case ReaderShortcutAction.nextPicture:
+        unawaited(_toPicture(true));
+      case ReaderShortcutAction.previousPicture:
+        unawaited(_toPicture(false));
+      case ReaderShortcutAction.nextFile:
+        unawaited(_openNextFile());
+      case ReaderShortcutAction.sideways:
+        unawaited(_toggleSideways());
+      case ReaderShortcutAction.lockTouch:
+        ComfortLayer.locked.value = true;
+      case ReaderShortcutAction.oneHanded:
+        ComfortLayer.oneHanded.value = !ComfortLayer.oneHanded.value;
+      case ReaderShortcutAction.nextProfile:
+        _nextProfile();
+      case ReaderShortcutAction.profiles:
+        unawaited(_showProfiles());
+      case ReaderShortcutAction.backgroundSound:
+        _toggleSound();
+      case ReaderShortcutAction.lookSettings:
+        unawaited(_showLook());
+      case ReaderShortcutAction.toolbarSet:
+        _toggleToolbarSet();
       case ReaderShortcutAction.screenBrighter:
         unawaited(ScreenLight.instance.change(ScreenLight.step));
       case ReaderShortcutAction.screenDarker:
@@ -1467,7 +1686,16 @@ extension _ScreenView on _ReaderScreenState {
     );
   }
 
-  Widget _libraryBody(BuildContext context) => SafeArea(
+  /// The library is warm at night when that is chosen.
+  Widget _libraryBody(BuildContext context) =>
+      Look.warmStart.value && Look.isNight(DateTime.now())
+      ? ReadingFilter(
+          settings: const ReadingFilterSettings(warmth: .6, lessBlue: .5),
+          child: _libraryList(context),
+        )
+      : _libraryList(context);
+
+  Widget _libraryList(BuildContext context) => SafeArea(
     child: Stack(
       children: [
         libraryLoading

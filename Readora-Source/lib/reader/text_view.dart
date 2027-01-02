@@ -1,7 +1,13 @@
+import 'dart:async';
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart' hide Text;
 import 'package:pdfrx/pdfrx.dart';
 
+import '../core/look.dart';
+import '../core/preferences.dart';
 import 'page_reading.dart';
+import 'text_look.dart';
 import '../ui/language.dart';
 
 /// Shows only the text of a PDF, in lines that fit the screen. Returns the page that was read
@@ -35,7 +41,7 @@ class TextView extends StatefulWidget {
     required this.onSize,
   });
 
-  static const double minSize = 12, maxSize = 36, defaultSize = 17;
+  static const double minSize = 12, maxSize = 64, defaultSize = 17;
 
   final PdfDocument document;
   final String title;
@@ -50,10 +56,36 @@ class TextView extends StatefulWidget {
 class _TextViewState extends State<TextView> {
   final _start = UniqueKey();
   final _viewport = GlobalKey();
+  final _scroll = ScrollController();
+
+  /// Only the headings, and how each paragraph begins.
+  bool _short = false;
   final Map<int, List<Paragraph>> _texts = {};
   final Map<int, BuildContext> _built = {};
   late double _size = widget.size;
   late int _page = widget.page;
+
+  @override
+  void dispose() {
+    _scroll.dispose();
+    super.dispose();
+  }
+
+  void _turn(bool forward) {
+    if (!_scroll.hasClients) return;
+    final position = _scroll.position;
+    final by = math.max(80.0, position.viewportDimension - 56);
+    unawaited(
+      position.animateTo(
+        (position.pixels + (forward ? by : -by)).clamp(
+          position.minScrollExtent,
+          position.maxScrollExtent,
+        ),
+        duration: const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+      ),
+    );
+  }
 
   Future<void> _load(int page) async {
     List<Paragraph> text;
@@ -96,6 +128,7 @@ class _TextViewState extends State<TextView> {
     key: ValueKey(page),
     page: page,
     size: _size,
+    short: _short,
     text: _texts[page],
     load: _load,
     onBuilt: (context) => _built[page] = context,
@@ -103,7 +136,12 @@ class _TextViewState extends State<TextView> {
   );
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Preferences.instance,
+    builder: (context, _) => _view(context),
+  );
+
+  Widget _view(BuildContext context) {
     final count = widget.document.pages.length;
     return PopScope<int>(
       canPop: false,
@@ -126,6 +164,12 @@ class _TextViewState extends State<TextView> {
           actions: [
             Center(child: Text('$_page / $count')),
             IconButton(
+              icon: const Icon(Icons.short_text),
+              isSelected: _short,
+              tooltip: tr('Only headings and first lines'),
+              onPressed: () => setState(() => _short = !_short),
+            ),
+            IconButton(
               icon: const Icon(Icons.text_decrease),
               tooltip: tr('Smaller text'),
               onPressed: () => _setSize(_size - 1),
@@ -143,27 +187,35 @@ class _TextViewState extends State<TextView> {
             if (page != _page) setState(() => _page = page);
             return false;
           },
-          child: SelectionArea(
-            child: Center(
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 720),
-                // Pages before the first one grow upwards, so nothing jumps when they load.
-                child: CustomScrollView(
-                  key: _viewport,
-                  center: _start,
-                  slivers: [
-                    SliverList.builder(
-                      itemCount: widget.page - 1,
-                      itemBuilder: (context, index) =>
-                          _pageText(widget.page - 1 - index),
+          child: BookLook(
+            mode: Look.bookMode,
+            child: TextPager(
+              onTurn: _turn,
+              child: SelectionArea(
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 720),
+                    // Pages before the first one grow upwards, so nothing jumps when they load.
+                    child: CustomScrollView(
+                      key: _viewport,
+                      controller: _scroll,
+                      physics: TextPager.physics,
+                      center: _start,
+                      slivers: [
+                        SliverList.builder(
+                          itemCount: widget.page - 1,
+                          itemBuilder: (context, index) =>
+                              _pageText(widget.page - 1 - index),
+                        ),
+                        SliverList.builder(
+                          key: _start,
+                          itemCount: count - widget.page + 1,
+                          itemBuilder: (context, index) =>
+                              _pageText(widget.page + index),
+                        ),
+                      ],
                     ),
-                    SliverList.builder(
-                      key: _start,
-                      itemCount: count - widget.page + 1,
-                      itemBuilder: (context, index) =>
-                          _pageText(widget.page + index),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -179,6 +231,7 @@ class _TextPage extends StatefulWidget {
     super.key,
     required this.page,
     required this.size,
+    required this.short,
     required this.text,
     required this.load,
     required this.onBuilt,
@@ -187,6 +240,7 @@ class _TextPage extends StatefulWidget {
 
   final int page;
   final double size;
+  final bool short;
   final List<Paragraph>? text;
   final Future<void> Function(int page) load;
   final void Function(BuildContext context) onBuilt;
@@ -197,6 +251,11 @@ class _TextPage extends StatefulWidget {
 }
 
 class _TextPageState extends State<_TextPage> {
+  static String _beginning(Paragraph paragraph) {
+    final first = sentencesOf([paragraph]).firstOrNull ?? paragraph.text;
+    return first.length < paragraph.text.trim().length ? '$first …' : first;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -216,7 +275,12 @@ class _TextPageState extends State<_TextPage> {
     final scheme = Theme.of(context).colorScheme;
     final note = TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant);
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 10, 20, 10),
+      padding: EdgeInsets.fromLTRB(
+        Look.marginLeft.value,
+        10,
+        Look.marginRight.value,
+        10,
+      ),
       child: text == null
           ? SizedBox(height: MediaQuery.sizeOf(context).height * .7)
           : Column(
@@ -232,15 +296,25 @@ class _TextPageState extends State<_TextPage> {
                 for (final paragraph in text)
                   Padding(
                     padding: EdgeInsets.only(bottom: widget.size * .7),
-                    child: Text.own(
-                      paragraph.text,
-                      style: TextStyle(
-                        fontSize: widget.size * (paragraph.heading ? 1.2 : 1),
-                        height: 1.5,
-                        fontWeight: paragraph.heading
-                            ? FontWeight.w700
-                            : FontWeight.w400,
-                        color: scheme.onSurface,
+                    child: Text.rich(
+                      TextSpan(
+                        children: TextLook.spans(
+                          widget.short && !paragraph.heading
+                              ? _beginning(paragraph)
+                              : paragraph.text,
+                          bold: Look.boldStarts.value && !paragraph.heading,
+                        ),
+                      ),
+                      textAlign: TextLook.align,
+                      style: TextLook.apply(
+                        TextStyle(
+                          fontSize: widget.size * (paragraph.heading ? 1.2 : 1),
+                          height: 1.5,
+                          fontWeight: paragraph.heading
+                              ? FontWeight.w700
+                              : FontWeight.w400,
+                          color: scheme.onSurface,
+                        ),
                       ),
                     ),
                   ),

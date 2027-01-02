@@ -19,6 +19,7 @@ extension _ScreenCare on _ReaderScreenState {
       if (effort == Effort.light) _letGoOfDocuments(but: documentId);
     }
     _update(() {});
+    _planLook();
   }
 
   /// [time], or none when the device or the reader wants no animations.
@@ -32,7 +33,7 @@ extension _ScreenCare on _ReaderScreenState {
   // ---------------------------------------------------------------------------
 
   void _rememberPlace() {
-    if (_restoring || _openingViewer || singlePage) return;
+    if (_restoring || _openingViewer || _paged) return;
     final size = controller.viewSize;
     // The viewer has moved already for another size, and this place would be wrong.
     if (_placeSize != null && _placeSize != size && _place != null) return;
@@ -52,7 +53,7 @@ extension _ScreenCare on _ReaderScreenState {
   void _keepPlace(Size now, Size? before, PdfViewerController viewer) {
     final place = _place;
     _placeSize = now;
-    if (before == null || place == null || singlePage || !viewer.isReady) {
+    if (before == null || place == null || _paged || !viewer.isReady) {
       return;
     }
     final pages = viewer.layout.pageLayouts;

@@ -46,6 +46,7 @@ extension _ScreenNavigation on _ReaderScreenState {
     filters: _ownFilters ? _readingFilters : null,
     twoPages: _twoPages,
     crop: _crop,
+    light: _pdfLight,
   );
 
   void _showView(DocumentView view) {
@@ -53,6 +54,9 @@ extension _ScreenNavigation on _ReaderScreenState {
     _readingFilters = view.filters ?? _lastFilters;
     _twoPages = view.twoPages;
     _crop = view.crop;
+    _pdfLight = view.light;
+    _isScan = _byColumns = _zoomedIn = false;
+    if (Look.pdfBright.value) _applyLight();
   }
 
   Future<void> _persistView() async {
@@ -131,6 +135,7 @@ extension _ScreenNavigation on _ReaderScreenState {
   Future<void> setViewMode(ReaderViewMode mode) async {
     if (_saysLocked()) return;
     _crop = null;
+    _zoomedIn = _byColumns = false;
     if (mode == viewMode) return;
     _update(() => viewMode = mode);
     if (mode == ReaderViewMode.actualSize && controller.isReady) {
@@ -148,7 +153,11 @@ extension _ScreenNavigation on _ReaderScreenState {
   }
 
   Future<void> togglePaging() async {
-    _update(() => singlePage = !singlePage);
+    _update(() {
+      singlePage = !_paged;
+      Look.sideways.value = false;
+      _byColumns = false;
+    });
     await _persistState();
   }
 
@@ -175,13 +184,22 @@ extension _ScreenNavigation on _ReaderScreenState {
       final left = page.isOdd && page > 1 ? page - 1 : page;
       target = forward ? (left == 1 ? 2 : left + 2) : math.max(1, left - 2);
     }
+    if (target > count && Look.nextFile.value) {
+      await _openNextFile();
+      return;
+    }
     if (target < 1 || target > count || target == page) return;
-    await goTo(target);
+    final paper = await _startPaperTurn(page, target);
+    await goTo(target, atOnce: paper);
   }
 
   /// Shows what is below or above on the page, and turns the page at its end.
   Future<void> _turnScreen(bool forward) async {
     if (!controller.isReady) return;
+    if (_byColumns) {
+      await _turnColumn(forward);
+      return;
+    }
     final pages = controller.layout.pageLayouts;
     if (page < 1 || page > pages.length) return;
     final rect = pages[page - 1];
@@ -199,7 +217,11 @@ extension _ScreenNavigation on _ReaderScreenState {
     );
   }
 
-  Future<void> goTo(int target, {bool record = true}) async {
+  Future<void> goTo(
+    int target, {
+    bool record = true,
+    bool atOnce = false,
+  }) async {
     final currentPage = controller.isReady
         ? (controller.pageNumber ?? page)
         : page;
@@ -219,7 +241,9 @@ extension _ScreenNavigation on _ReaderScreenState {
     } else {
       await controller.goToPage(
         pageNumber: target,
-        duration: _calmly(const Duration(milliseconds: 200)),
+        duration: atOnce
+            ? Duration.zero
+            : _calmly(const Duration(milliseconds: 200)),
       );
       await _applyCrop(target);
     }
@@ -377,7 +401,7 @@ extension _ScreenNavigation on _ReaderScreenState {
     }
     _update(() {
       _crop = content;
-      _twoPages = false;
+      _twoPages = _byColumns = false;
     });
     await WidgetsBinding.instance.endOfFrame;
     await _applyCrop();
@@ -408,7 +432,7 @@ extension _ScreenNavigation on _ReaderScreenState {
       _update(() => _autoScrolling = false);
       return;
     }
-    if (singlePage) {
+    if (_paged) {
       notice('Auto-scroll needs single page mode off, so that is off now.');
       await togglePaging();
       if (!mounted) return;

@@ -81,6 +81,7 @@ extension _ScreenBooks on _ReaderScreenState {
             }
           },
           onLink: (link) => unawaited(_openLink(link)),
+          onLook: () => _showLook('Text of books and “Text only”'),
           onSettings: showSettings,
           readingRate: _readingRate,
           onRate: _setReadingRate,

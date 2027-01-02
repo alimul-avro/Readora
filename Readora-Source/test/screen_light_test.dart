@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:readora/core/look.dart';
 import 'package:readora/platform/screen_light.dart';
 import 'package:readora/reader/reading_filters.dart';
 
@@ -24,6 +25,12 @@ void main() {
       await light.change(-ScreenLight.step);
     }
     expect(level, ScreenLight.least);
+    // Below that, only the app gets darker, and brighter again first.
+    expect(Look.dim.value, greaterThan(.3));
+    while (Look.dim.value > 0) {
+      await light.change(ScreenLight.step);
+      expect(level, ScreenLight.least);
+    }
     await light.change(ScreenLight.step);
     expect(level, closeTo(.1, .001));
   });

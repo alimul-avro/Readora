@@ -38,6 +38,35 @@ abstract final class Device {
     }
   }
 
+  /// How full the battery is, in percent. Null without one.
+  static Future<int?> battery() async => (await _power())?.$1;
+
+  static Future<bool> savingPower() async => (await _power())?.$2 ?? false;
+
+  static Future<(int?, bool)?> _power() async {
+    try {
+      if (Platform.isAndroid) {
+        final state = await _channel.invokeMapMethod<String, Object?>('device');
+        return (state?['battery'] as int?, state?['saver'] == true);
+      }
+      if (!Platform.isWindows) return null;
+      final status = calloc<Uint8>(12);
+      try {
+        final read = _kernel
+            .lookupFunction<
+              Int32 Function(Pointer<Uint8>),
+              int Function(Pointer<Uint8>)
+            >('GetSystemPowerStatus');
+        if (read(status) == 0) return null;
+        return (status[2] > 100 ? null : status[2], status[3] == 1);
+      } finally {
+        calloc.free(status);
+      }
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// The free space where [path] is, in bytes. Null when that can't be found.
   static Future<int?> freeSpace(String path) async {
     try {

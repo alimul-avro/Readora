@@ -3,6 +3,16 @@
 ## Unreleased — Readora 1.3.0: Faster with Heavy PDFs
 
 ### Added
+- **Brightness, all around:** slide along the left edge, or Ctrl+Alt and the mouse wheel. Readora can keep a brightness of its own, one for the night and one for each PDF, go darker than the screen can, dim when you stop reading, and set all monitors together.
+- **Your own reading modes** from two colors, with strength, contrast, warmth and less blue light. Save them, share them as a short code, mark favorites, and see your page in each mode first. Pictures can keep their colors in dark modes.
+- **Modes that change by themselves:** at night by the clock, with the app theme, in dark rooms or while the phone saves power, and own modes for folders, scans and comics.
+- **Pages like paper:** grain, book edges, round corners, shadows, spacing, colors or a picture behind the pages.
+- **More ways to read:** from side to side, turning like paper, one column after the other, one paragraph or word at a time, from picture to picture, skimming, and on into the next PDF of the folder.
+- **Text of books and "Text only":** fonts, your own font file, spacing, margins, pages instead of scrolling, bold starts of words, and reading modes.
+- **For your eyes:** help with colors, thicker letters, less flicker, reminders to blink and to look away, and a large pointer.
+- **Gestures you can choose,** a layout for the left hand, one-handed use, a lock against touches, and the button of the pen as an eraser.
+- **Two toolbars,** one for reading and one for study, with your own order, size, names and transparency.
+- **Profiles** keep the whole look under a name, and can start at a time of day. Quiet sounds, and silent notifications on Android.
 - **Automatic saving.** Bookmarks, highlights and notes are saved into the PDF in the background, about a second after a change. Turn off **Save changes automatically** in Settings to save by hand.
 - **Passwords.** Open PDFs that need one, and set, change or remove the password of a PDF from the More menu (AES-256). Readora never stores the password.
 - **Highlight, underline and notes**, saved as standard PDF annotations that other readers show.

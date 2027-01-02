@@ -12,8 +12,11 @@ import 'package:pdfrx/pdfrx.dart';
 import 'package:readora/bookmarks/outline_change.dart';
 import 'package:readora/bookmarks/outline_diff.dart';
 import 'package:readora/bookmarks/pdf_append.dart';
+import 'package:readora/core/look.dart';
+import 'package:readora/core/preferences.dart';
 import 'package:readora/main.dart';
 import 'package:readora/markup/text_marks.dart';
+import 'package:readora/reader/reading_filters.dart';
 import 'package:readora/storage/reader_database.dart';
 import 'package:readora/workspace/work_journal.dart';
 
@@ -217,6 +220,103 @@ void main() {
       tester,
       () => find.textContaining('loaded again').evaluate().isNotEmpty,
     );
+    await stop(tester);
+  });
+
+  testWidgets('every look and way of reading works with a real PDF', (
+    tester,
+  ) async {
+    final one = plainPdf(at('part 1.pdf'), 4);
+    plainPdf(at('part 2.pdf'), 3);
+    await tester.runAsync(() async {
+      await database.ensureDocument(idOf(one), 'part 1.pdf');
+      await database.saveWorkspaceTabs([
+        (documentId: idOf(one), name: 'part 1.pdf', isActive: true),
+      ]);
+    });
+    Preferences.instance.attach(null, (_, _) async {});
+    addTearDown(() => Preferences.instance.attach(null, (_, _) async {}));
+    for (final choice in const [
+      Look.paper, Look.bookEdges, Look.pageLine, Look.keepPictures, //
+      Look.keepDarkPages, Look.quickRow, Look.buttonNames, Look.modeByTap,
+      Look.progressLine, Look.clock, Look.chapterName, Look.paperTurn,
+      Look.bigPointer, Look.nextFile, Look.nightByClock,
+    ]) {
+      choice.value = true;
+    }
+    Look.corners.value = 12;
+    Look.darkEdges.value = .5;
+    Look.nightFrom.value = 0;
+    Look.nightTo.value = 24 * 60;
+    Look.toolbarOpacity.value = .8;
+    await start(tester);
+    await until(
+      tester,
+      () => find.textContaining('1 / 4').evaluate().isNotEmpty,
+    );
+    Future<void> settle() async {
+      for (var i = 0; i < 12; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 60));
+      }
+      expect(tester.takeException(), isNull);
+    }
+
+    Future<void> tool(String name) async {
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await settle();
+      await tester.enterText(find.byType(TextField).last, name);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await settle();
+    }
+
+    await settle();
+    expect(
+      tester.widget<ReadingFilter>(find.byType(ReadingFilter).first).settings,
+      const TypeMatcher<ReadingFilterSettings>().having(
+        (settings) => settings.dark,
+        'dark',
+        isTrue,
+      ),
+    );
+    await tool('Single page mode');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await settle();
+    expect(find.textContaining('2 / 4'), findsWidgets);
+    await tool('Turn pages from side');
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await settle();
+    expect(find.textContaining('3 / 4'), findsWidgets);
+    await tool('One column');
+    await tester.sendKeyEvent(LogicalKeyboardKey.space);
+    await settle();
+    await tool('Full screen');
+    await tool('Full screen');
+    await tool('Next picture');
+    await tool('Skim through');
+    expect(find.text('Read here'), findsOneWidget);
+    await tester.tap(find.text('Read here'));
+    await settle();
+    await tool('One paragraph');
+    expect(find.text('Paragraphs'), findsOneWidget);
+    await tester.tap(find.byType(BackButton));
+    await settle();
+    await tool('Brightness and filters');
+    expect(find.text('Save this mode…'), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await settle();
+    await tool('Toolbar for reading or study');
+    expect(Look.toolbarSet.value, 'study');
+    await tool('Toolbar buttons');
+    expect(find.text('For study'), findsOneWidget);
+    await tester.tap(find.text('Done'));
+    await settle();
+    await tool('Next PDF of the folder');
+    await until(tester, () => find.textContaining('/ 3').evaluate().isNotEmpty);
     await stop(tester);
   });
 }

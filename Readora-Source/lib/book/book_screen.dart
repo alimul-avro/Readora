@@ -9,14 +9,20 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart' hide Text;
 
 import '../core/fold_text.dart';
+import '../core/look.dart';
 import '../core/preferences.dart';
 import '../markup/text_marks.dart' show highlightColors;
+import '../platform/screen_light.dart';
+import '../reader/comfort.dart';
+import '../reader/focus_reader.dart';
 import '../reader/immersive.dart';
 import '../reader/merge_dialog.dart' show showColorChoice;
 import '../reader/page_reading.dart';
 import '../reader/read_aloud.dart';
 import '../reader/reader_shortcuts.dart';
+import '../reader/reading_info.dart';
 import '../reader/screen_light_controls.dart';
+import '../reader/text_look.dart';
 import '../ui/liquid_glass.dart';
 import 'book.dart';
 import 'book_notes.dart';
@@ -62,6 +68,7 @@ class BookScreen extends StatefulWidget {
     required this.onSave,
     required this.onLink,
     required this.onSettings,
+    this.onLook,
     this.readingRate = 1,
     this.onRate,
   });
@@ -76,6 +83,9 @@ class BookScreen extends StatefulWidget {
   /// Opens an address outside the book.
   final void Function(Uri link) onLink;
   final Future<void> Function() onSettings;
+
+  /// Opens the choices for fonts, spacing and modes.
+  final Future<void> Function()? onLook;
   final double readingRate;
   final ValueChanged<double>? onRate;
 
@@ -84,7 +94,7 @@ class BookScreen extends StatefulWidget {
 }
 
 class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
-  static const double minSize = 12, maxSize = 40;
+  static const double minSize = 12, maxSize = 64;
 
   final _scaffold = GlobalKey<ScaffoldState>();
   final _viewport = GlobalKey();
@@ -594,6 +604,23 @@ class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
     reading?.dispose();
   }
 
+  Future<void> _focusReading() async {
+    if (book.comic) {
+      _say('This book has no text.');
+      return;
+    }
+    final read = await showFocusReader(
+      context,
+      first: _top.value + 1,
+      count: book.blocks.length,
+      load: (page) async {
+        final block = book.blocks[page - 1];
+        return [(text: block.text, heading: block.kind == BlockKind.heading)];
+      },
+    );
+    if (read != null && mounted) _goTo(read - 1);
+  }
+
   // Keys ------------------------------------------------------------------------
 
   void _setSize(double by) =>
@@ -645,6 +672,20 @@ class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
         unawaited(_toggleFullScreen());
       case ReaderShortcutAction.openSettings:
         unawaited(widget.onSettings());
+      case ReaderShortcutAction.lookSettings:
+        unawaited(widget.onLook?.call());
+      case ReaderShortcutAction.focusReading:
+        unawaited(_focusReading());
+      case ReaderShortcutAction.screenBrighter:
+        unawaited(ScreenLight.instance.change(ScreenLight.step));
+      case ReaderShortcutAction.screenDarker:
+        unawaited(ScreenLight.instance.change(-ScreenLight.step));
+      case ReaderShortcutAction.lowestLight:
+        unawaited(ScreenLight.instance.toggleLowest());
+      case ReaderShortcutAction.lockTouch:
+        ComfortLayer.locked.value = true;
+      case ReaderShortcutAction.oneHanded:
+        ComfortLayer.oneHanded.value = !ComfortLayer.oneHanded.value;
       case ReaderShortcutAction.historyBack when _back.isNotEmpty:
         _goTo(_back.removeLast(), remember: false);
       case ReaderShortcutAction.closeTab:
@@ -752,6 +793,20 @@ class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
                       itemBuilder: (context) => [
                         for (final (label, action) in [
                           ('Text and width…', _showLook),
+                          if (widget.onLook case final onLook?)
+                            (
+                              'Fonts, spacing and modes…',
+                              () => unawaited(onLook()),
+                            ),
+                          if (!book.comic)
+                            (
+                              'One paragraph or word…',
+                              () => unawaited(_focusReading()),
+                            ),
+                          (
+                            'Lock touches',
+                            () => ComfortLayer.locked.value = true,
+                          ),
                           (
                             'Brightness of the screen',
                             () => unawaited(showScreenLight(context)),
@@ -786,49 +841,71 @@ class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
                     if (notification is ScrollUpdateNotification) _lookSoon();
                     return false;
                   },
-                  child: SelectionArea(
-                    key: _selection,
-                    contextMenuBuilder: (context, region) =>
-                        AdaptiveTextSelectionToolbar.buttonItems(
-                          anchors: region.contextMenuAnchors,
-                          buttonItems: [
-                            ...region.contextMenuButtonItems,
-                            for (final (label, note) in const [
-                              ('Highlight', false),
-                              ('Note', true),
-                            ])
-                              ContextMenuButtonItem(
-                                label: tr(label),
-                                onPressed: () {
-                                  region.hideToolbar();
-                                  unawaited(_highlight(withNote: note));
-                                },
-                              ),
+                  child: BookLook(
+                    mode: book.comic ? Look.comicMode : Look.bookMode,
+                    child: TextPager(
+                      onTurn: _turn,
+                      child: SelectionArea(
+                        key: _selection,
+                        contextMenuBuilder: (context, region) =>
+                            AdaptiveTextSelectionToolbar.buttonItems(
+                              anchors: region.contextMenuAnchors,
+                              buttonItems: [
+                                ...region.contextMenuButtonItems,
+                                for (final (label, note) in const [
+                                  ('Highlight', false),
+                                  ('Note', true),
+                                ])
+                                  ContextMenuButtonItem(
+                                    label: tr(label),
+                                    onPressed: () {
+                                      region.hideToolbar();
+                                      unawaited(_highlight(withNote: note));
+                                    },
+                                  ),
+                              ],
+                            ),
+                        child: CustomScrollView(
+                          key: _viewport,
+                          controller: _scroll,
+                          physics: TextPager.physics,
+                          center: _start,
+                          slivers: [
+                            SliverList.builder(
+                              itemCount: _anchor,
+                              itemBuilder: (context, index) =>
+                                  _paragraph(_anchor - 1 - index),
+                            ),
+                            SliverList.builder(
+                              key: _start,
+                              itemCount: count - _anchor + 1,
+                              itemBuilder: (context, index) =>
+                                  index == count - _anchor
+                                  ? const SizedBox(height: 120)
+                                  : _paragraph(_anchor + index),
+                            ),
                           ],
                         ),
-                    child: CustomScrollView(
-                      key: _viewport,
-                      controller: _scroll,
-                      center: _start,
-                      slivers: [
-                        SliverList.builder(
-                          itemCount: _anchor,
-                          itemBuilder: (context, index) =>
-                              _paragraph(_anchor - 1 - index),
-                        ),
-                        SliverList.builder(
-                          key: _start,
-                          itemCount: count - _anchor + 1,
-                          itemBuilder: (context, index) =>
-                              index == count - _anchor
-                              ? const SizedBox(height: 120)
-                              : _paragraph(_anchor + index),
-                        ),
-                      ],
+                      ),
                     ),
                   ),
                 ),
               ),
+              if (_fullScreen && (Look.clock.value || Look.chapterName.value))
+                Positioned(
+                  left: 10,
+                  right: 10,
+                  top: MediaQuery.paddingOf(context).top + 6,
+                  child: ValueListenableBuilder(
+                    valueListenable: _top,
+                    builder: (context, top, _) => ReadingInfo(
+                      chapter: Look.chapterName.value
+                          ? book.chapterAt(top)
+                          : '',
+                      page: '$_percent %',
+                    ),
+                  ),
+                ),
               if (_reading case final reading?)
                 Positioned(
                   left: 8,
@@ -1069,6 +1146,9 @@ class _ParagraphState extends State<_Paragraph> {
     final block = widget.block;
     final text = block.text;
     final from = sentence.isEmpty ? -1 : text.indexOf(sentence);
+    final bold = Look.boldStarts.value && block.kind != BlockKind.code
+        ? TextLook.boldStarts(text)
+        : null;
     final cuts = <int>{
       0,
       text.length,
@@ -1076,6 +1156,9 @@ class _ParagraphState extends State<_Paragraph> {
       for (final mark in widget.marks) ...[mark.start, mark.end],
       for (final match in widget.found) ...[match.start, match.end],
       if (from >= 0) ...[from, from + sentence.length],
+      if (bold != null)
+        for (var i = 1; i < bold.length; i++)
+          if (bold[i] != bold[i - 1]) i,
     }.where((cut) => cut >= 0 && cut <= text.length).toList()..sort();
     final dark = scheme.brightness == Brightness.dark;
     return [
@@ -1105,7 +1188,9 @@ class _ParagraphState extends State<_Paragraph> {
             recognizer: onTap == null ? null : _tap(onTap),
             mouseCursor: onTap == null ? null : SystemMouseCursors.click,
             style: TextStyle(
-              fontWeight: has(RunStyle.bold) ? FontWeight.w700 : null,
+              fontWeight: has(RunStyle.bold) || bold?[start] == 1
+                  ? FontWeight.w700
+                  : null,
               fontStyle: has(RunStyle.italic) ? FontStyle.italic : null,
               fontFamily: has(RunStyle.code) ? 'monospace' : null,
               fontFamilyFallback: has(RunStyle.code)
@@ -1143,35 +1228,42 @@ class _ParagraphState extends State<_Paragraph> {
     _letGo();
     final block = widget.block;
     final heading = block.kind == BlockKind.heading;
+    final code = block.kind == BlockKind.code;
     final text = Text.rich(
       TextSpan(children: _spans(scheme, sentence)),
-      textAlign: block.centered ? TextAlign.center : TextAlign.start,
-      style: TextStyle(
-        fontSize:
-            widget.size *
-            switch (block.kind) {
-              BlockKind.heading => const [
-                1.6,
-                1.4,
-                1.25,
-                1.15,
-                1.05,
-                1.0,
-              ][(block.level - 1).clamp(0, 5)],
-              BlockKind.code => .85,
-              _ => 1,
-            },
-        height: heading ? 1.3 : widget.lines,
-        fontWeight: heading ? FontWeight.w700 : FontWeight.w400,
-        fontFamily: block.kind == BlockKind.code
-            ? 'monospace'
-            : widget.serif
-            ? (Platform.isAndroid ? 'serif' : 'Georgia')
-            : null,
-        fontFamilyFallback: block.kind == BlockKind.code
-            ? const ['Consolas', 'Courier New']
-            : null,
-        color: scheme.onSurface,
+      textAlign: block.centered
+          ? TextAlign.center
+          : code
+          ? TextAlign.start
+          : TextLook.align,
+      style: (code ? (TextStyle style) => style : TextLook.apply)(
+        TextStyle(
+          fontSize:
+              widget.size *
+              switch (block.kind) {
+                BlockKind.heading => const [
+                  1.6,
+                  1.4,
+                  1.25,
+                  1.15,
+                  1.05,
+                  1.0,
+                ][(block.level - 1).clamp(0, 5)],
+                BlockKind.code => .85,
+                _ => 1,
+              },
+          height: heading ? 1.3 : widget.lines,
+          fontWeight: heading ? FontWeight.w700 : FontWeight.w400,
+          fontFamily: block.kind == BlockKind.code
+              ? 'monospace'
+              : widget.serif
+              ? (Platform.isAndroid ? 'serif' : 'Georgia')
+              : null,
+          fontFamilyFallback: block.kind == BlockKind.code
+              ? const ['Consolas', 'Courier New']
+              : null,
+          color: scheme.onSurface,
+        ),
       ),
     );
     return Semantics(
@@ -1266,16 +1358,17 @@ class _ParagraphState extends State<_Paragraph> {
     final comic = widget.screen.book.comic;
     return LayoutBuilder(
       builder: (context, constraints) {
-        final side = comic ? 0.0 : 20.0;
+        final left = comic ? 0.0 : Look.marginLeft.value;
+        final right = comic ? 0.0 : Look.marginRight.value;
         final width = math.min(
           widget.width,
-          math.max(80.0, constraints.maxWidth - side * 2),
+          math.max(80.0, constraints.maxWidth - left - right),
         );
         return Padding(
           padding: EdgeInsets.fromLTRB(
-            side,
+            left,
             block.kind == BlockKind.heading ? widget.size * 1.2 : 0,
-            side,
+            right,
             comic ? 4 : widget.size * (block.kind == BlockKind.item ? .35 : .7),
           ),
           child: Center(

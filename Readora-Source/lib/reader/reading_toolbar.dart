@@ -2,9 +2,12 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart' hide Text;
 
+import '../core/look.dart';
+import '../core/preferences.dart';
 import '../markup/markup_controller.dart';
 import '../markup/markup_models.dart';
 import '../ui/liquid_glass.dart';
@@ -127,6 +130,7 @@ class UnifiedReadingToolbar extends StatelessWidget {
     this.onAllTools,
     this.onToggleExplorer,
     this.onOpenReadingFilters,
+    this.onNextMode,
     this.onShowDocumentInfo,
     this.onOpenNotificationHistory,
     this.onOpenSettings,
@@ -203,6 +207,7 @@ class UnifiedReadingToolbar extends StatelessWidget {
   final VoidCallback? onAllTools;
   final VoidCallback? onToggleExplorer;
   final VoidCallback? onOpenReadingFilters;
+  final VoidCallback? onNextMode;
   final VoidCallback? onShowDocumentInfo;
   final VoidCallback? onOpenNotificationHistory;
   final VoidCallback? onOpenSettings;
@@ -226,13 +231,16 @@ class UnifiedReadingToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
     final vertical = dock.isVertical;
-    final btnSize = Platform.isAndroid
-        ? GlassTokens.touchControlSize
-        : wide
-        ? GlassTokens.controlSize
-        : GlassTokens.compactControlSize;
+    final scale = Look.buttonScale.value.clamp(.7, 1.6);
+    final btnSize =
+        scale *
+        (Platform.isAndroid
+            ? GlassTokens.touchControlSize
+            : wide
+            ? GlassTokens.controlSize
+            : GlassTokens.compactControlSize);
     bool shows(String name) => !hidden.contains(name);
-    final iconSize = wide ? 18.5 : 18.0;
+    final iconSize = (wide ? 18.5 : 18.0) * scale;
 
     final dragHandle = Tooltip(
       message: tr('Drag toolbar to move or dock to any edge'),
@@ -259,9 +267,8 @@ class UnifiedReadingToolbar extends StatelessWidget {
 
     final sep = GlassSeparator(vertical: !vertical);
 
-    final items = <Widget>[
-      dragHandle,
-      if (shows('history')) ...[
+    final parts = <String, List<Widget>>{
+      'history': [
         GlassIconButton(
           icon: Icons.arrow_back_rounded,
           tooltip: _tip(
@@ -282,11 +289,8 @@ class UnifiedReadingToolbar extends StatelessWidget {
           iconSize: iconSize,
           onPressed: canGoForward ? onForward : null,
         ),
-        sep,
       ],
-
-      // Page navigation
-      if (shows('pages')) ...[
+      'pages': [
         GlassIconButton(
           icon: vertical ? Icons.keyboard_arrow_up : Icons.chevron_left,
           tooltip: _tip('Previous page', ReaderShortcutAction.previousPage),
@@ -307,11 +311,8 @@ class UnifiedReadingToolbar extends StatelessWidget {
           iconSize: iconSize,
           onPressed: page < pageCount ? onNextPage : null,
         ),
-        sep,
       ],
-
-      // Zoom & Fit
-      if (shows('zoom')) ...[
+      'zoom': [
         GlassIconButton(
           icon: Icons.remove,
           tooltip: _tip('Zoom out', ReaderShortcutAction.zoomOut),
@@ -337,28 +338,26 @@ class UnifiedReadingToolbar extends StatelessWidget {
           onPressed: onZoomIn,
         ),
       ],
-      if (wide && shows('fit')) ...[
-        GlassIconButton(
-          icon: Icons.fit_screen_outlined,
-          tooltip: 'Fit width',
-          size: btnSize,
-          iconSize: iconSize,
-          selected: viewMode == ReaderViewMode.fitWidth,
-          onPressed: () => onSetViewMode(ReaderViewMode.fitWidth),
-        ),
-        GlassIconButton(
-          icon: Icons.crop_free,
-          tooltip: 'Fit page',
-          size: btnSize,
-          iconSize: iconSize,
-          selected: viewMode == ReaderViewMode.fitPage,
-          onPressed: () => onSetViewMode(ReaderViewMode.fitPage),
-        ),
-      ],
-      if (shows('zoom') || shows('fit')) sep,
-
-      // Rotation controls
-      if (shows('rotate')) ...[
+      if (wide)
+        'fit': [
+          GlassIconButton(
+            icon: Icons.fit_screen_outlined,
+            tooltip: 'Fit width',
+            size: btnSize,
+            iconSize: iconSize,
+            selected: viewMode == ReaderViewMode.fitWidth,
+            onPressed: () => onSetViewMode(ReaderViewMode.fitWidth),
+          ),
+          GlassIconButton(
+            icon: Icons.crop_free,
+            tooltip: 'Fit page',
+            size: btnSize,
+            iconSize: iconSize,
+            selected: viewMode == ReaderViewMode.fitPage,
+            onPressed: () => onSetViewMode(ReaderViewMode.fitPage),
+          ),
+        ],
+      'rotate': [
         GlassIconButton(
           icon: Icons.rotate_left,
           tooltip: _tip(
@@ -380,19 +379,18 @@ class UnifiedReadingToolbar extends StatelessWidget {
           onPressed: onRotateCw,
         ),
       ],
-      if (rotationQuarterTurns != 0)
-        GlassIconButton(
-          icon: Icons.screen_rotation_alt,
-          tooltip: 'Restore original orientation',
-          size: btnSize,
-          iconSize: 17,
-          selected: true,
-          onPressed: onResetRotation,
-        ),
-      if (shows('rotate') || rotationQuarterTurns != 0) sep,
-
-      // Bookmarks, Search, Markup
-      if (shows('bookmark'))
+      'turned': [
+        if (rotationQuarterTurns != 0)
+          GlassIconButton(
+            icon: Icons.screen_rotation_alt,
+            tooltip: 'Restore original orientation',
+            size: btnSize,
+            iconSize: 17,
+            selected: true,
+            onPressed: onResetRotation,
+          ),
+      ],
+      'bookmark': [
         GlassIconButton(
           icon: currentPageBookmarked
               ? Icons.bookmark
@@ -408,7 +406,8 @@ class UnifiedReadingToolbar extends StatelessWidget {
           selected: currentPageBookmarked,
           onPressed: busy ? null : onToggleBookmarkCurrentPage,
         ),
-      if (shows('bookmarks'))
+      ],
+      'bookmarks': [
         GlassIconButton(
           icon: Icons.bookmarks_outlined,
           tooltip: _tip('Bookmarks', ReaderShortcutAction.toggleBookmarkPanel),
@@ -417,7 +416,8 @@ class UnifiedReadingToolbar extends StatelessWidget {
           selected: panelVisible,
           onPressed: onToggleBookmarkPanel,
         ),
-      if (shows('search'))
+      ],
+      'search': [
         GlassIconButton(
           icon: Icons.search,
           tooltip: _tip('Search', ReaderShortcutAction.openSearch),
@@ -426,7 +426,8 @@ class UnifiedReadingToolbar extends StatelessWidget {
           selected: searchVisible,
           onPressed: onToggleSearch,
         ),
-      if (shows('markup'))
+      ],
+      'markup': [
         GlassIconButton(
           icon: Icons.draw_outlined,
           tooltip: _tip('Markup tools', ReaderShortcutAction.toggleMarkup),
@@ -435,16 +436,19 @@ class UnifiedReadingToolbar extends StatelessWidget {
           selected: markupActive,
           onPressed: onToggleMarkup,
         ),
-      if (onToggleExplorer != null && shows('explorer'))
-        GlassIconButton(
-          icon: Icons.folder_outlined,
-          tooltip: 'Mini Explorer (browse folders & open PDFs)',
-          size: btnSize,
-          iconSize: iconSize,
-          selected: explorerVisible,
-          onPressed: onToggleExplorer,
-        ),
-      if (shows('screenLight'))
+      ],
+      if (onToggleExplorer != null)
+        'explorer': [
+          GlassIconButton(
+            icon: Icons.folder_outlined,
+            tooltip: 'Mini Explorer (browse folders & open PDFs)',
+            size: btnSize,
+            iconSize: iconSize,
+            selected: explorerVisible,
+            onPressed: onToggleExplorer,
+          ),
+        ],
+      'screenLight': [
         ScreenLightButtons(
           size: btnSize,
           iconSize: iconSize,
@@ -452,22 +456,11 @@ class UnifiedReadingToolbar extends StatelessWidget {
           onOpened: onMenuOpened,
           onClosed: onMenuClosed,
         ),
-      if (onOpenReadingFilters != null && shows('filters'))
-        GlassIconButton(
-          icon: filterActive
-              ? Icons.invert_colors
-              : Icons.brightness_6_outlined,
-          tooltip: 'PDF brightness & reading filters',
-          size: btnSize,
-          iconSize: iconSize,
-          selected: filterActive,
-          onPressed: onOpenReadingFilters,
-        ),
-      if (hasStagedBookmarkEdits) _saveMenu(context),
-      sep,
-
-      // Light/Dark Theme toggle directly on the toolbar
-      if (shows('theme'))
+      ],
+      if (onOpenReadingFilters != null)
+        'filters': [_modeButton(btnSize, iconSize)],
+      'save': [if (hasStagedBookmarkEdits) _saveMenu(context)],
+      'theme': [
         GlassIconButton(
           icon: isDarkTheme
               ? Icons.light_mode_outlined
@@ -477,7 +470,8 @@ class UnifiedReadingToolbar extends StatelessWidget {
           iconSize: iconSize,
           onPressed: onToggleTheme,
         ),
-      if (shows('fullScreen'))
+      ],
+      'fullScreen': [
         GlassIconButton(
           icon: immersive ? Icons.fullscreen_exit : Icons.fullscreen,
           tooltip: immersive
@@ -488,7 +482,8 @@ class UnifiedReadingToolbar extends StatelessWidget {
           selected: immersive,
           onPressed: onToggleImmersive,
         ),
-      if (shows('bubble'))
+      ],
+      'bubble': [
         GlassIconButton(
           icon: Icons.close_fullscreen_rounded,
           tooltip: 'Collapse toolbar to floating bubble',
@@ -496,19 +491,22 @@ class UnifiedReadingToolbar extends StatelessWidget {
           iconSize: 16.5,
           onPressed: onCollapseToBubble,
         ),
-      if (onOpenSettings != null && shows('settings'))
-        GlassIconButton(
-          icon: Icons.settings_outlined,
-          tooltip: _tip(
-            'Settings & diagnostics',
-            ReaderShortcutAction.openSettings,
+      ],
+      if (onOpenSettings != null)
+        'settings': [
+          GlassIconButton(
+            icon: Icons.settings_outlined,
+            tooltip: _tip(
+              'Settings & diagnostics',
+              ReaderShortcutAction.openSettings,
+            ),
+            size: btnSize,
+            iconSize: iconSize,
+            onPressed: onOpenSettings,
           ),
-          size: btnSize,
-          iconSize: iconSize,
-          onPressed: onOpenSettings,
-        ),
-      _moreMenu(context),
-      if (shows('close'))
+        ],
+      'more': [_moreMenu(context)],
+      'close': [
         GlassIconButton(
           icon: Icons.close,
           tooltip: 'Close document',
@@ -516,9 +514,31 @@ class UnifiedReadingToolbar extends StatelessWidget {
           iconSize: iconSize,
           onPressed: busy ? null : onCloseDocument,
         ),
+      ],
+    };
+    final order = Preferences.instance.toolOrder;
+    final names = {
+      for (final name in order)
+        if (parts.containsKey(name)) name,
+      ...parts.keys,
+    };
+    final ends = {
+      'history',
+      'pages',
+      wide ? 'fit' : 'zoom',
+      rotationQuarterTurns == 0 ? 'rotate' : 'turned',
+      'save',
+    };
+    final items = <Widget>[
+      dragHandle,
+      for (final name in names)
+        if (shows(name) && parts[name]!.isNotEmpty) ...[
+          _named(name, parts[name]!, vertical, scheme),
+          if (order.isEmpty && ends.contains(name)) sep,
+        ],
     ];
 
-    return GlassSurface(
+    final bar = GlassSurface(
       tier: GlassTier.clear,
       borderRadius: GlassTokens.toolbarRadius,
       elevation: 24,
@@ -540,6 +560,61 @@ class UnifiedReadingToolbar extends StatelessWidget {
               : Row(mainAxisSize: MainAxisSize.min, children: items),
         ),
       ),
+    );
+    final solid = Look.toolbarOpacity.value;
+    return solid < 1 ? Opacity(opacity: solid.clamp(.2, 1), child: bar) : bar;
+  }
+
+  /// The buttons of a group, with its name below when that is chosen.
+  Widget _named(
+    String name,
+    List<Widget> buttons,
+    bool vertical,
+    ColorScheme scheme,
+  ) {
+    final row = Flex(
+      direction: vertical ? Axis.vertical : Axis.horizontal,
+      mainAxisSize: MainAxisSize.min,
+      children: buttons,
+    );
+    final label = toolbarButtons[name];
+    if (label == null || !Look.buttonNames.value) return row;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        row,
+        ConstrainedBox(
+          constraints: BoxConstraints(
+            maxWidth: vertical ? 56 : math.max(54, buttons.length * 42),
+          ),
+          child: Text(
+            label,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 9, color: scheme.onSurfaceVariant),
+          ),
+        ),
+      ],
+    );
+  }
+
+  /// Opens the modes, or goes to the next one when that is chosen.
+  Widget _modeButton(double size, double iconSize) {
+    final cycles = Look.modeByTap.value && onNextMode != null;
+    final button = GlassIconButton(
+      icon: filterActive ? Icons.invert_colors : Icons.brightness_6_outlined,
+      tooltip: 'PDF brightness & reading filters',
+      size: size,
+      iconSize: iconSize,
+      selected: filterActive,
+      onPressed: cycles ? onNextMode : onOpenReadingFilters,
+    );
+    if (!cycles) return button;
+    return GestureDetector(
+      onLongPress: onOpenReadingFilters,
+      onSecondaryTap: onOpenReadingFilters,
+      // Its text would come up in place of the modes.
+      child: TooltipVisibility(visible: false, child: button),
     );
   }
 

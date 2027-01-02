@@ -811,7 +811,12 @@ extension _ReaderTools on _ReaderScreenState {
     _pageWatch
       ..reset()
       ..start();
-    if (_openingViewer || _restoring || to - from != 1) return;
+    if (_openingViewer || _restoring) return;
+    if ((to - from).abs() <= 2) {
+      if (Look.turnSound.value) unawaited(Sounds.page());
+      if (Look.turnVibration.value) unawaited(HapticFeedback.selectionClick());
+    }
+    if (to - from != 1) return;
     _pace.left(time);
     final seconds = _pace.seconds;
     if (seconds == null) return;
@@ -962,7 +967,21 @@ extension _ReaderTools on _ReaderScreenState {
         ReaderShortcutAction.timeLeft,
         checked: _showTimeLeft,
       ),
+      action(
+        'Turn pages from side to side',
+        ReaderShortcutAction.sideways,
+        checked: Look.sideways.value,
+      ),
+      action(
+        'One column after the other',
+        ReaderShortcutAction.columnMode,
+        checked: _byColumns,
+      ),
       action('Text only…', ReaderShortcutAction.textView),
+      action('One paragraph or word…', ReaderShortcutAction.focusReading),
+      action('Skim through the pages…', ReaderShortcutAction.skimPages),
+      action('Look and comfort…', ReaderShortcutAction.lookSettings),
+      action('Profiles…', ReaderShortcutAction.profiles),
       action('Page thumbnails…', ReaderShortcutAction.showThumbnails),
       const ReaderMenuAction.heading('Highlights and notes'),
       action('Show all…', ReaderShortcutAction.showMarks),

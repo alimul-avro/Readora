@@ -8,6 +8,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:window_manager/window_manager.dart';
 
+import '../core/look.dart';
+
 /// The brightness of the screen itself, not of the pages.
 ///
 /// On Windows it is that of the monitor with the window, and stays when Readora closes. On Android
@@ -21,7 +23,7 @@ class ScreenLight extends ChangeNotifier {
 
   static ScreenLight instance = ScreenLight();
 
-  static const double step = .1;
+  static double get step => Look.brightStep.value.clamp(1, 50) / 100;
 
   /// A screen that is fully dark could not be made brighter again.
   static const double least = .01;
@@ -33,6 +35,13 @@ class ScreenLight extends ChangeNotifier {
   bool _known = false;
   bool _own = false;
   double? _wanted;
+  double? _before;
+
+  /// Told when the person chose a level.
+  void Function(double level)? onChosen;
+
+  /// Whether Readora has set the level since it started.
+  bool changed = false;
   bool _writing = false;
 
   /// From 0 to 1, or null when it isn't known.
@@ -49,15 +58,41 @@ class ScreenLight extends ChangeNotifier {
     final found = await _read();
     if (_writing) return;
     _known = true;
-    _level = found;
+    // With less flicker the screen has more light than it seems.
+    final ours = _level;
+    if (!changed ||
+        ours == null ||
+        found == null ||
+        (Look.split(ours).$1 - found).abs() > .03) {
+      _level = found;
+      changed = false;
+    }
     notifyListeners();
+  }
+
+  /// To the lowest light, and back to what it was.
+  Future<void> toggleLowest() async {
+    if (_before case final before?) {
+      await set(before);
+      return;
+    }
+    if (_level == null) await refresh();
+    final now = _level;
+    if (now == null) return;
+    await set(least, chosen: false);
+    _before = now;
   }
 
   /// Steps go along full tens, such as from 64 % to 70 %.
   Future<void> change(double by) async {
     if (_level == null) await refresh();
     final now = _level;
-    if (now == null) return;
+    // The page can still get darker when the screen can't.
+    if (now == null || (by < 0 ? now <= least + .001 : Look.dim.value > 0)) {
+      Look.dim.value = (Look.dim.value - by.sign * .1).clamp(0.0, Look.mostDim);
+      notifyListeners();
+      return;
+    }
     final tens = now / step;
     final next = by > 0
         ? (tens + 1.0001).floorToDouble()
@@ -66,9 +101,13 @@ class ScreenLight extends ChangeNotifier {
   }
 
   /// Monitors answer slowly, so of many changes only the last one is sent.
-  Future<void> set(double level) async {
+  ///
+  /// [chosen] is false when Readora itself goes to a level that was chosen before.
+  Future<void> set(double level, {bool chosen = true}) async {
     _level = _wanted = level.clamp(least, 1.0);
-    _own = true;
+    _own = changed = true;
+    _before = null;
+    if (chosen) onChosen?.call(_level!);
     notifyListeners();
     if (_writing) return;
     _writing = true;
@@ -76,7 +115,7 @@ class ScreenLight extends ChangeNotifier {
       while (_wanted != null) {
         final next = _wanted;
         _wanted = null;
-        if (!await _write(next)) {
+        if (!await _write(next == null ? null : Look.split(next).$1)) {
           _wanted = null;
           _level = null;
           _known = true;
@@ -90,7 +129,7 @@ class ScreenLight extends ChangeNotifier {
 
   /// Leaves the brightness to the device again.
   Future<void> followDevice() async {
-    _own = false;
+    _own = changed = false;
     await _write(null);
     await refresh();
   }
@@ -104,7 +143,7 @@ class ScreenLight extends ChangeNotifier {
       }
       if (!Platform.isWindows) return null;
       final window = await windowManager.getId();
-      return await Isolate.run(() => _windows(window, null));
+      return await Isolate.run(() => _windows([window], null));
     } catch (_) {
       return null;
     }
@@ -118,7 +157,11 @@ class ScreenLight extends ChangeNotifier {
       }
       if (!Platform.isWindows || level == null) return false;
       final window = await windowManager.getId();
-      return await Isolate.run(() => _windows(window, level)) != null;
+      final all = Look.allMonitors.value;
+      return await Isolate.run(
+            () => _windows(all ? _allScreens() : [window], level, all: all),
+          ) !=
+          null;
     } catch (_) {
       return false;
     }
@@ -126,17 +169,48 @@ class ScreenLight extends ChangeNotifier {
 }
 
 /// Reads the brightness, or sets it to [level]. Null when the screen can't do that.
-double? _windows(int window, double? level) =>
-    _monitor(window, level) ?? _laptop(level);
+double? _windows(List<int> windows, double? level, {bool all = false}) {
+  double? result;
+  for (final window in windows) {
+    result = _monitor(window, level, screen: all) ?? result;
+  }
+  // With all screens, that of the laptop goes along with the monitors.
+  return all ? _laptop(level) ?? result : result ?? _laptop(level);
+}
+
+/// The handles of all monitors.
+List<int> _allScreens() {
+  final found = <int>[];
+  final each =
+      NativeCallable<
+        Int32 Function(IntPtr, IntPtr, Pointer<Void>, IntPtr)
+      >.isolateLocal((int screen, int _, Pointer<Void> _, int _) {
+        found.add(screen);
+        return 1;
+      }, exceptionalReturn: 0);
+  try {
+    DynamicLibrary.open('user32.dll').lookupFunction<
+      Int32 Function(IntPtr, Pointer<Void>, Pointer<Void>, IntPtr),
+      int Function(int, Pointer<Void>, Pointer<Void>, int)
+    >('EnumDisplayMonitors')(0, nullptr, each.nativeFunction.cast(), 0);
+  } finally {
+    each.close();
+  }
+  return found;
+}
 
 /// A monitor with a cable, which is asked over that cable (DDC/CI).
-double? _monitor(int window, double? level) {
+///
+/// [window] is the monitor itself when [screen] is true.
+double? _monitor(int window, double? level, {bool screen = false}) {
   final user = DynamicLibrary.open('user32.dll');
   final dxva = DynamicLibrary.open('dxva2.dll');
-  final screen = user
-      .lookupFunction<IntPtr Function(IntPtr, Uint32), int Function(int, int)>(
-        'MonitorFromWindow',
-      )(window, 2);
+  final handle = screen
+      ? window
+      : user.lookupFunction<
+          IntPtr Function(IntPtr, Uint32),
+          int Function(int, int)
+        >('MonitorFromWindow')(window, 2);
   final count = calloc<Uint32>();
   final values = calloc<Uint32>(3);
   Pointer<Uint8> monitors = nullptr;
@@ -145,7 +219,7 @@ double? _monitor(int window, double? level) {
         .lookupFunction<
           Int32 Function(IntPtr, Pointer<Uint32>),
           int Function(int, Pointer<Uint32>)
-        >('GetNumberOfPhysicalMonitorsFromHMONITOR')(screen, count);
+        >('GetNumberOfPhysicalMonitorsFromHMONITOR')(handle, count);
     if (counted == 0 || count.value == 0) return null;
     // Each has a handle and a name of 128 characters.
     const size = 8 + 256;
@@ -154,7 +228,7 @@ double? _monitor(int window, double? level) {
         .lookupFunction<
           Int32 Function(IntPtr, Uint32, Pointer<Uint8>),
           int Function(int, int, Pointer<Uint8>)
-        >('GetPhysicalMonitorsFromHMONITOR')(screen, count.value, monitors);
+        >('GetPhysicalMonitorsFromHMONITOR')(handle, count.value, monitors);
     if (found == 0) return null;
     try {
       final read = dxva

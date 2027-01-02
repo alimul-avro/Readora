@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' show Rect;
 
 import 'package:pdfrx/pdfrx.dart' show PdfPageText;
 
@@ -81,6 +82,38 @@ List<Paragraph> paragraphsOf(PdfPageText page) {
   }
   finish();
   return result;
+}
+
+/// Where the text is: one column, or two of them. All places go from 0 to 1, from the top.
+List<Rect> columnsOf(PdfPageText page, double width, double height) {
+  final lines = [
+    for (final line in _linesOf(page))
+      if (line.text.length > 2) line,
+  ];
+  if (lines.isEmpty) return const [];
+  Rect around(Iterable<_Line> part) => Rect.fromLTRB(
+    (part.map((l) => l.left).reduce(math.min) / width).clamp(0, 1),
+    (1 - part.map((l) => l.top).reduce(math.max) / height).clamp(0, 1),
+    (part.map((l) => l.right).reduce(math.max) / width).clamp(0, 1),
+    (1 - part.map((l) => l.bottom).reduce(math.min) / height).clamp(0, 1),
+  );
+  final whole = around(lines);
+  final middle = (whole.left + whole.right) / 2 * width;
+  final slack = width * .015;
+  final left = lines.where((l) => l.right <= middle + slack).toList();
+  final right = lines.where((l) => l.left >= middle - slack).toList();
+  // Titles and wide pictures may cross the middle, but most lines of two columns don't.
+  if (left.length < 4 ||
+      right.length < 4 ||
+      left.length + right.length < lines.length * .7) {
+    return [whole];
+  }
+  final a = around(left), b = around(right);
+  if (a.width < whole.width * .25 || b.width < whole.width * .25) {
+    return [whole];
+  }
+  // What goes over both belongs to the first.
+  return [Rect.fromLTRB(a.left, whole.top, a.right, a.bottom), b];
 }
 
 List<_Line> _linesOf(PdfPageText page) {

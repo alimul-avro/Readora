@@ -176,3 +176,11 @@ flutter test integration_test -d windows
 | `lib/library/covers.dart`, `library_search.dart` | Cover pictures and search inside all PDFs |
 | `lib/core/app_lock.dart`, `app_lock_settings.dart` | PIN lock |
 | `android/.../DeviceFeatures.kt` | Voice and fingerprint on Android |
+
+### Look and comfort
+
+- `lib/core/look.dart`: every choice about brightness, pages, text, gestures, the toolbar and sound, and the profiles.
+- `lib/reader/screen/look.dart`: night mode, brightness that is kept, gestures, columns, pictures, next file and profiles of the reader.
+- `lib/reader/look_settings.dart`, `mode_dialog.dart`: the dialogs. `comfort.dart`: the layer over the app. `reader_gestures.dart`: gestures over the pages.
+- `lib/reader/focus_reader.dart`, `skim_view.dart`, `text_look.dart`: other ways to read.
+- `lib/platform/senses.dart` with `Senses.kt`: light sensor, shaking, sounds and quiet notifications on Android. `lib/platform/sounds.dart` makes the sounds.

@@ -98,9 +98,22 @@ class MainActivity : FlutterActivity() {
         captureIncomingIntent(intent)
     }
 
+    private var senses: Senses? = null
+
+    override fun onStart() {
+        super.onStart()
+        senses?.setVisible(true)
+    }
+
+    override fun onStop() {
+        senses?.setVisible(false)
+        super.onStop()
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         AppUpdates.attach(this, flutterEngine)
+        senses = Senses(this, flutterEngine)
         // Primary SAF channel (kept first for contract consistency).
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "app.readora/saf").setMethodCallHandler { call, result ->
             val arguments = call.arguments as? Map<*, *>
@@ -983,6 +996,8 @@ class MainActivity : FlutterActivity() {
         pendingOpenResult = null
         pendingTreeResult?.error("saf_io", "The folder picker was closed before a folder was chosen.", null)
         pendingTreeResult = null
+        senses?.close()
+        senses = null
         speaker.close()
         executor.shutdown()
         super.onDestroy()

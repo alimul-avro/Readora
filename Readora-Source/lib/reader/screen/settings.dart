@@ -7,6 +7,7 @@ extension _ScreenSettings on _ReaderScreenState {
       final modeRaw = await database.setting('workspace_mode');
       final filterRaw = await database.setting('reading_filter');
       final brightRaw = await database.setting('reading_brightness');
+      final lookRaw = await database.setting('reading_look');
       final notifRaw = await database.setting('notifications_enabled');
       final explorerRaw = await database.setting('explorer_last_path');
       final explorerHistoryRaw = await database.setting('explorer_history_v2');
@@ -40,13 +41,15 @@ extension _ScreenSettings on _ReaderScreenState {
         _workspaceMode = Platform.isWindows
             ? WorkspaceMode.fromName(modeRaw)
             : WorkspaceMode.tabs;
-        _lastFilters = ReadingFilterSettings(
-          brightness: bright.clamp(
-            ReadingFilterSettings.minBrightness,
-            ReadingFilterSettings.maxBrightness,
-          ),
-          filter: PdfReadingFilter.fromName(filterRaw),
-        );
+        _lastFilters =
+            ReadingFilterSettings.fromCode(lookRaw ?? '') ??
+            ReadingFilterSettings(
+              brightness: bright.clamp(
+                ReadingFilterSettings.minBrightness,
+                ReadingFilterSettings.maxBrightness,
+              ),
+              filter: PdfReadingFilter.fromName(filterRaw),
+            );
         if (!_ownFilters) _readingFilters = _lastFilters;
         _volumeKeys = volumeRaw == 'true';
         _explorerLastLocation = explorerRaw;
@@ -91,20 +94,13 @@ extension _ScreenSettings on _ReaderScreenState {
     notice('Workspace mode set to ${effective.label}.');
   }
 
+  /// Changes what is seen now: the night mode at night, and the usual one else.
   Future<void> _setReadingFilters(ReadingFilterSettings next) async {
-    _update(() {
-      _readingFilters = next;
-      _lastFilters = next;
-      _ownFilters = hasDocument;
-    });
-    unawaited(_persistView());
-    try {
-      await database.setSetting('reading_filter', next.filter.name);
-      await database.setSetting(
-        'reading_brightness',
-        next.brightness.toStringAsFixed(2),
-      );
-    } catch (_) {}
+    if (_night) {
+      Look.nightMode.value = next.code;
+    } else {
+      _keepFilters(next);
+    }
   }
 
   Future<void> _setNotificationsEnabled(bool enabled) async {
@@ -367,6 +363,26 @@ extension _ScreenSettings on _ReaderScreenState {
                           },
                         ),
                       const LookSettings(),
+                      for (final (icon, label, open) in [
+                        (
+                          Icons.palette_outlined,
+                          'Look and comfort…',
+                          _showLook,
+                        ),
+                        (Icons.person_outline, 'Profiles…', _showProfiles),
+                      ])
+                        ListTile(
+                          dense: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                          ),
+                          leading: Icon(icon, size: 19),
+                          title: Text(label),
+                          onTap: () {
+                            Navigator.pop(dialogContext);
+                            unawaited(open());
+                          },
+                        ),
                       const Divider(),
                       Text(
                         'Speed and battery',
@@ -939,12 +955,27 @@ extension _ScreenSettings on _ReaderScreenState {
 
   Future<void> _showReadingFiltersDialog() async {
     toolbarVisibility.setDialogOpen(true);
+    final preview = await _pagePreview();
+    var more = false;
     try {
+      if (!mounted) return;
       await showDialog<void>(
         context: context,
         builder: (dialogContext) => StatefulBuilder(
           builder: (context, setDialogState) => ReadingFilterDialog(
-            settings: _readingFilters,
+            settings: _shownFilters,
+            preview: preview,
+            folderHasMode: _folderMode != null,
+            onFolder: _folder == null
+                ? null
+                : () {
+                    _toggleFolderMode();
+                    setDialogState(() {});
+                  },
+            onMore: () {
+              more = true;
+              Navigator.pop(dialogContext);
+            },
             onChanged: (next) {
               unawaited(_setReadingFilters(next));
               setDialogState(() {});
@@ -954,7 +985,12 @@ extension _ScreenSettings on _ReaderScreenState {
       );
     } finally {
       toolbarVisibility.setDialogOpen(false);
+      // The dialog fades out with the picture still in it.
+      if (preview != null) {
+        Timer(const Duration(seconds: 1), preview.dispose);
+      }
     }
+    if (more && mounted) await _showLook('Night mode by itself');
   }
 
   Future<void> _setAutoSave(bool on) async {
