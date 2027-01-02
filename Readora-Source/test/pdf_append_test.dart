@@ -84,7 +84,7 @@ void main() {
         OutlineAddStep([], 'B', 0),
       ],
       [
-        (path: const [0, 1], pageIndex: 0),
+        (path: const [0, 1], pageIndex: 0, top: null),
       ],
     );
     final items = outlineOf(result);
@@ -97,7 +97,7 @@ void main() {
     var bytes = fixture();
     for (final page in [1, 0, 1, 0]) {
       bytes = applyOutlineSteps(bytes, const [], [
-        (path: const [0], pageIndex: page),
+        (path: const [0], pageIndex: page, top: null),
       ]);
       expect(outlineOf(bytes).single.destination?.pageIndex, page);
       expect(outlineOf(bytes).single.children.single.destination?.pageIndex, 1);

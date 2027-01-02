@@ -114,7 +114,9 @@ void _leaveBookmarks(
       final page = item[1] as int?;
       if (page != null && !kept.contains(page)) {
         final next = _firstPage(item, kept);
-        if (next != null) moved.add((path: [...path, i], pageIndex: next));
+        if (next != null) {
+          moved.add((path: [...path, i], pageIndex: next, top: null));
+        }
       }
       move(item[8]! as OutlineSnapshot, [...path, i]);
     }

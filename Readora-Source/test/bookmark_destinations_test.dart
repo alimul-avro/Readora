@@ -80,8 +80,8 @@ void main() {
         final originalCopy = Uint8List.fromList(original);
 
         final updated = applyOutlineSteps(original, const [], const [
-          (path: [0], pageIndex: 1),
-          (path: [0, 0], pageIndex: 0),
+          (path: [0], pageIndex: 1, top: null),
+          (path: [0, 0], pageIndex: 0, top: null),
         ]);
 
         expect(original, equals(originalCopy));

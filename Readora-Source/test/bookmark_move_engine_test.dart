@@ -461,7 +461,7 @@ void main() {
       // Section 11: also embed a destination override on Section A2 (now under Chapter B)
       final secA2PostMovePath = m4.pathsById['0.1']!;
       final savedBytes = applyOutlineSteps(originalBytes, steps, [
-        (path: secA2PostMovePath, pageIndex: 7),
+        (path: secA2PostMovePath, pageIndex: 7, top: null),
       ]);
 
       // Reopen PDF from saved bytes and verify every single node & destination!

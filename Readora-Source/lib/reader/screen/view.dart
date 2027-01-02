@@ -41,6 +41,16 @@ extension _ScreenView on _ReaderScreenState {
     );
   }
 
+  bool _isLarge() {
+    final path = localPath;
+    if (path == null) return false;
+    try {
+      return File(path).lengthSync() > 30 << 20;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
   Widget _createViewer(BuildContext context) {
     final effort = _prefs.effort;
     return RepaintBoundary(
@@ -81,6 +91,8 @@ extension _ScreenView on _ReaderScreenState {
           verticalCacheExtent: effort.screensAhead,
           behaviorControlParams: PdfViewerBehaviorControlParams(
             partialImageLoadingDelay: effort.settle,
+            // Measuring thousands of pages takes longer than showing the one that is read.
+            loadPageDimensionsOnDemand: _isLarge(),
           ),
           onViewSizeChanged: _keepPlace,
           loadingBannerBuilder: _loadingPage,

@@ -387,6 +387,9 @@ class _ReaderScreenState extends State<ReaderScreen>
   /// Persisted bookmark destination overrides (`stableBookmarkId -> oneBasedPage`).
   Map<String, int> _bookmarkOverrides = <String, int>{};
 
+  /// The exact places that go with [_bookmarkOverrides], for each PDF.
+  final Map<String, BookmarkTops> _bookmarkTops = {};
+
   /// Lightweight metadata for destination overrides pending explicit PDF embed.
   final Map<String, ({List<int> path, int page, String title})>
   _pendingDestinationEdits =

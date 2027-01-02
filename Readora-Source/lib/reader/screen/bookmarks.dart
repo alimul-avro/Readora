@@ -52,7 +52,11 @@ extension _ScreenBookmarks on _ReaderScreenState {
     // When a persisted destination override exists, navigate deterministically
     // to that exact one-based page so it can never fall back to page 1.
     if (overridePage != null || node.dest == null) {
-      await controller.goToPage(pageNumber: effectivePage);
+      final top = topFor(_topsHere, stableId, effectivePage);
+      if (top == null ||
+          !await controller.goToDest(destAt(effectivePage, top))) {
+        await controller.goToPage(pageNumber: effectivePage);
+      }
       await _applyCrop(effectivePage);
       if (mounted) {
         _update(() {
@@ -107,7 +111,13 @@ extension _ScreenBookmarks on _ReaderScreenState {
     final label = (title?.trim().isNotEmpty == true)
         ? title!.trim()
         : 'Bookmark';
+    final top = _topOnPage(validPage);
     _update(() {
+      if (top == null) {
+        _topsHere.remove(stableId);
+      } else {
+        _topsHere[stableId] = (page: validPage, top: top);
+      }
       _bookmarkOverrides = {..._bookmarkOverrides, stableId: validPage};
       _pendingDestinationEdits[stableId] = (
         path: List<int>.unmodifiable(path),
@@ -144,13 +154,19 @@ extension _ScreenBookmarks on _ReaderScreenState {
     return OutlineChange(List<OutlineStep>.of(_pendingOutlineSteps), [
       for (final MapEntry(key: id, value: target) in _bookmarkOverrides.entries)
         if (paths[id] != null && target >= 1 && target <= count)
-          (path: paths[id]!, pageIndex: target - 1),
+          (
+            path: paths[id]!,
+            pageIndex: target - 1,
+            top: topFor(_topsHere, id, target),
+          ),
     ], _savedShape);
   }
 
+  BookmarkTops get _topsHere => _bookmarkTops[documentId ?? name] ??= {};
+
   /// Shows [tree] with the pages [pages], and finds what the PDF needs for that.
   void _showBookmarks(List<BookmarkNode> tree, Map<String, int> pages) {
-    final diff = diffOutline(_savedTree ?? const [], tree, pages);
+    final diff = diffOutline(_savedTree ?? const [], tree, pages, _topsHere);
     final paths = BookmarkMoveEngine.indexPaths(diff.tree);
     _bookmarkTree = diff.tree;
     outline = _toPdfOutlineNodes(diff.tree);
@@ -168,8 +184,12 @@ extension _ScreenBookmarks on _ReaderScreenState {
 
   /// The PDF has the bookmarks [tree] now. Nothing has to be loaded again. Changes that were made
   /// during the save are still to be saved.
-  void _bookmarksSaved(List<BookmarkNode> tree, Map<String, int> pages) {
-    _savedTree = withPages(tree, pages);
+  void _bookmarksSaved(
+    List<BookmarkNode> tree,
+    Map<String, int> pages,
+    BookmarkTops tops,
+  ) {
+    _savedTree = withPages(tree, pages, tops);
     _savedShape = outlineShape(_toPdfOutlineNodes(_savedTree!));
     _showBookmarks(_bookmarkTree, _bookmarkOverrides);
   }

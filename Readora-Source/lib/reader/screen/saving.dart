@@ -129,6 +129,7 @@ extension _ScreenSaving on _ReaderScreenState {
     final id = documentId;
     final tree = _bookmarkTree;
     final pages = Map<String, int>.of(_bookmarkOverrides);
+    final tops = BookmarkTops.of(_topsHere);
     final bookmarks = _bookmarksPending;
     final added = [
       for (final mark in _marks)
@@ -168,7 +169,7 @@ extension _ScreenSaving on _ReaderScreenState {
           for (final mark in _removedMarks)
             if (!removed.contains(mark)) mark,
         ];
-        if (bookmarks) _bookmarksSaved(tree, pages);
+        if (bookmarks) _bookmarksSaved(tree, pages, tops);
         _activeSession?.saveState = DocumentSaveState.saved;
         if (removed.any((mark) => mark.shown)) _reloadViewer();
       });

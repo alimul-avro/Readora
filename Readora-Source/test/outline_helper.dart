@@ -25,7 +25,9 @@ class OutlineWriter {
       applyOutlineSteps(input, [OutlineDeleteStep(path)]);
 
   Uint8List changeDestination(Uint8List input, List<int> path, int pageIndex) =>
-      applyOutlineSteps(input, const [], [(path: path, pageIndex: pageIndex)]);
+      applyOutlineSteps(input, const [], [
+        (path: path, pageIndex: pageIndex, top: null),
+      ]);
 
   Uint8List moveItem(
     Uint8List input,

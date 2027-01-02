@@ -150,7 +150,7 @@ void main() {
       final paths = BookmarkMoveEngine.indexPaths(diff.tree);
       final result = applyOutlineSteps(pdf, diff.steps, [
         for (final MapEntry(:key, :value) in diff.pages.entries)
-          (path: paths[key]!, pageIndex: value - 1),
+          (path: paths[key]!, pageIndex: value - 1, top: null),
       ]);
       final expected = show(wanted, pages);
       expect(show(diff.tree, diff.pages), expected, reason: 'round $round');
@@ -160,5 +160,25 @@ void main() {
         reason: 'round $round',
       );
     }
+  });
+
+  test('an exact place on the same page is a change, and saved it is none', () {
+    BookmarkNode node(double? top) => BookmarkNode(
+      id: 'a',
+      title: 'A',
+      payload: PdfOutlineNode(
+        title: 'A',
+        dest: destAt(2, top),
+        children: const [],
+      ),
+      children: const [],
+    );
+    const tops = {'a': (page: 2, top: 300.0)};
+    final diff = diffOutline([node(null)], [node(null)], {'a': 2}, tops);
+    expect(diff.pages, {'a': 2});
+    final saved = withPages(diff.tree, diff.pages, tops);
+    expect(topOf(saved.single.payload.dest), 300);
+    expect(diffOutline(saved, saved, {'a': 2}, tops).pages, isEmpty);
+    expect(topFor(tops, 'a', 3), isNull);
   });
 }

@@ -15,18 +15,30 @@ class OutlineDiff {
   final Map<String, int> pages;
 }
 
+/// Places on the pages that were set for bookmarks, by id. They count only together with that page.
+typedef BookmarkTops = Map<String, ({int page, double top})>;
+
+double? topFor(BookmarkTops tops, String id, int page) => switch (tops[id]) {
+  (page: final at, :final top) when at == page => top,
+  _ => null,
+};
+
 /// [tree] with the pages that [pages] sets, as it is once they are saved.
 List<BookmarkNode> withPages(
   List<BookmarkNode> tree,
-  Map<String, int> pages,
-) => [
+  Map<String, int> pages, [
+  BookmarkTops tops = const {},
+]) => [
   for (final node in tree)
     node.copyWith(
       payload: switch (pages[node.id]) {
-        final page? => _payload(node, PdfDest(page, PdfDestCommand.fit, null)),
+        final page? => _payload(
+          node,
+          destAt(page, topFor(tops, node.id, page)),
+        ),
         null => node.payload,
       },
-      children: withPages(node.children, pages),
+      children: withPages(node.children, pages, tops),
     ),
 ];
 
@@ -96,8 +108,9 @@ PdfOutlineNode _payload(BookmarkNode node, PdfDest? dest) => PdfOutlineNode(
 OutlineDiff diffOutline(
   List<BookmarkNode> saved,
   List<BookmarkNode> wanted,
-  Map<String, int> pages,
-) {
+  Map<String, int> pages, [
+  BookmarkTops tops = const {},
+]) {
   final before = <String, BookmarkNode>{};
   final items = <String, _Item>{};
   final root = _Item('', '', null, null);
@@ -173,7 +186,10 @@ OutlineDiff diffOutline(
       var dest = node.payload.dest;
       if (item == null) {
         final page = anyPageOf(node) ?? 1;
-        final top = pages[node.id] == null ? topOf(node.payload.dest) : null;
+        final set = pages[node.id];
+        final top = set == null
+            ? topOf(node.payload.dest)
+            : topFor(tops, node.id, set);
         steps.add(OutlineAddStep(parent.path, node.title, page - 1, top));
         item = items[node.id] = _Item(node.id, node.title, null, parent);
         siblings.add(item);
@@ -194,7 +210,12 @@ OutlineDiff diffOutline(
         }
         final old = before[node.id]?.payload.dest;
         final page = pageOf(node);
-        if (page == old?.pageNumber || page == null) {
+        final top = page == null || pages[node.id] == null
+            ? null
+            : topFor(tops, node.id, page);
+        final sameSpot =
+            top == null || ((topOf(old) ?? double.infinity) - top).abs() < .01;
+        if (page == null || page == old?.pageNumber && sameSpot) {
           dest = old;
         } else {
           changedPages[node.id] = page;

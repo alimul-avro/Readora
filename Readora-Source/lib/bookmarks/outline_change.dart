@@ -10,8 +10,9 @@ import 'pdf_append.dart';
 /// and the bookmarks below it.
 typedef OutlineSnapshot = List<List<Object?>>;
 
-/// Zero-based page that the bookmark at `path` opens, after all steps.
-typedef DestinationEdit = ({List<int> path, int pageIndex});
+/// Zero-based page that the bookmark at `path` opens, after all steps, and the place on it or null
+/// for the whole page.
+typedef DestinationEdit = ({List<int> path, int pageIndex, double? top});
 
 /// All pending bookmark changes of a PDF, saved together.
 class OutlineChange extends PdfChange {
@@ -83,15 +84,18 @@ class OutlineChange extends PdfChange {
       }
     }
     for (final edit in destinations) {
+      final top = edit.top;
       _checkPage(document, edit.pageIndex);
       editor.setOutlineDestination(
         _nodeAt(refs, edit.path).ref,
-        PdfExplicitDestination.fit(edit.pageIndex),
+        top == null
+            ? PdfExplicitDestination.fit(edit.pageIndex)
+            : PdfExplicitDestination.xyz(edit.pageIndex, top: top),
       );
       _item(outline, edit.path)
         ..[1] = edit.pageIndex
-        ..[2] = 'Fit'
-        ..[3] = <double?>[];
+        ..[2] = top == null ? 'Fit' : 'XYZ'
+        ..[3] = top == null ? <double?>[] : <double?>[null, top, null];
     }
   }
 }

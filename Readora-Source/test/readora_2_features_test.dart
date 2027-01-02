@@ -112,7 +112,7 @@ void main() {
             ),
           ],
           [
-            (path: [0], pageIndex: 2),
+            (path: [0], pageIndex: 2, top: null),
           ],
         ),
       ]);
