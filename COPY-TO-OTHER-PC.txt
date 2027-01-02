@@ -30,11 +30,10 @@ READORA 2.0 — SOURCE PORTABILITY & TWO-MACHINE TRANSFER GUIDE
 4. Running Automated Verification on the Target PC
    ```powershell
    Set-Location .\Readora-Source
-   dart format --output=none --set-exit-if-changed lib test integration_test
+   dart format --output=none --set-exit-if-changed lib test
    flutter analyze
    flutter test
    powershell -ExecutionPolicy Bypass -File .\tooling\Run-IsolatedTests.ps1
-   flutter test integration_test -d windows
    ```
 
 5. Building Windows & Android Releases on the Target PC

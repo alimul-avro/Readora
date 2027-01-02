@@ -216,7 +216,7 @@ Optionally run the on-device smoke test (Windows or a connected phone):
 
 ```powershell
 cd .\Readora-Source
-flutter test integration_test
+flutter test test/screen_test.dart
 ```
 
 ## 13. Build Windows

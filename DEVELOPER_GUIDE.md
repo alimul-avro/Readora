@@ -214,10 +214,9 @@ powershell -ExecutionPolicy Bypass -File .\Scripts\Run-Tests.ps1
 # Isolated pure-Dart test suite
 powershell -ExecutionPolicy Bypass -File .\Scripts\Run-IsolatedTests.ps1
 
-# Integration tests (Windows desktop or connected Android device)
+# The reader with real PDFs (needs a Windows build first, for pdfium.dll)
 cd Readora-Source
-flutter test integration_test -d windows
-flutter test integration_test -d <android-device-id>
+flutter test test/screen_test.dart
 ```
 
 ---

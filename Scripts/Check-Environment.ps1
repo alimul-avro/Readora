@@ -48,7 +48,7 @@ $required = @(
     'android\gradle\wrapper\gradle-wrapper.jar',
     'windows\runner\main.cpp',
     'test\reader_database_test.dart',
-    'integration_test\app_test.dart'
+    'test\screen_test.dart'
 )
 if (-not (Test-Path $ProjectPath)) {
     Write-Status BLOCKED "Project folder not found: $ProjectPath"

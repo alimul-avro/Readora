@@ -2,8 +2,10 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import '../../../lib/bookmarks/outline_writer.dart';
+import '../test/outline_helper.dart';
 
+/// Writes test/fixtures/sample.pdf again. Run it in Readora-Source:
+///   dart run tool/make_fixture.dart
 Uint8List buildPdf() {
   final buffer = StringBuffer('%PDF-1.4\n');
   final offsets = <int>[];
@@ -25,8 +27,14 @@ Uint8List buildPdf() {
     '/Resources << /Font << /F1 5 0 R >> >> /Contents 7 0 R >>',
   );
   object(5, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>');
-  object(6, '<< /Length 40 >>\nstream\nBT /F1 24 Tf 72 700 Td (Page one) Tj ET\nendstream');
-  object(7, '<< /Length 40 >>\nstream\nBT /F1 24 Tf 72 700 Td (Page two) Tj ET\nendstream');
+  object(
+    6,
+    '<< /Length 40 >>\nstream\nBT /F1 24 Tf 72 700 Td (Page one) Tj ET\nendstream',
+  );
+  object(
+    7,
+    '<< /Length 40 >>\nstream\nBT /F1 24 Tf 72 700 Td (Page two) Tj ET\nendstream',
+  );
   final xref = buffer.length;
   buffer.write('xref\n0 8\n0000000000 65535 f \n');
   for (final offset in offsets) {
@@ -40,7 +48,7 @@ void main() {
   const writer = OutlineWriter();
   var bytes = writer.addRootBookmark(buildPdf(), 'Existing Chapter', 0);
   bytes = writer.addBookmark(bytes, 'Existing Section', 1, parentPath: [0]);
-  final file = File('../../test/fixtures/sample.pdf');
+  final file = File('test/fixtures/sample.pdf');
   file.parent.createSync(recursive: true);
   file.writeAsBytesSync(bytes);
   stdout.writeln('Wrote ${file.absolute.path} (${bytes.length} bytes)');
