@@ -7,15 +7,15 @@
 
 <p align="center">
   <a href="https://github.com/alimul-avro/Readora/releases/latest"><img src="https://img.shields.io/github/v/release/alimul-avro/Readora?style=flat-square&label=version&color=3b6fe8" alt="Latest version"></a>
-  <img src="https://img.shields.io/badge/Windows-16224d?style=flat-square" alt="Windows">
-  <img src="https://img.shields.io/badge/Android-16224d?style=flat-square" alt="Android">
-  <img src="https://img.shields.io/badge/Flutter-16224d?style=flat-square" alt="Flutter">
+  <img src="https://img.shields.io/badge/Windows-57606a?style=flat-square" alt="Windows">
+  <img src="https://img.shields.io/badge/Android-57606a?style=flat-square" alt="Android">
+  <img src="https://img.shields.io/badge/Flutter-57606a?style=flat-square" alt="Flutter">
 </p>
 
 <p align="center">
   <a href="https://alimul-avro.github.io/projects/readora/"><img src="https://img.shields.io/badge/Take%20the%20tour-3b6fe8?style=for-the-badge" alt="Take the tour"></a>
-  <a href="https://github.com/alimul-avro/Readora/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Windows-16224d?style=for-the-badge&logo=windows11&logoColor=white" alt="Download for Windows"></a>
-  <a href="https://github.com/alimul-avro/Readora/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-16224d?style=for-the-badge&logo=android&logoColor=white" alt="Download for Android"></a>
+  <a href="https://github.com/alimul-avro/Readora/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Windows-3b6fe8?style=for-the-badge" alt="Download for Windows"></a>
+  <a href="https://github.com/alimul-avro/Readora/releases/latest"><img src="https://img.shields.io/badge/Download%20for%20Android-3b6fe8?style=for-the-badge" alt="Download for Android"></a>
 </p>
 
 <p align="center"><sub><b>1 GB+</b> PDFs open fast &nbsp;·&nbsp; <b>18</b> reading modes &nbsp;·&nbsp; <b>10</b> color themes &nbsp;·&nbsp; <b>0</b> accounts needed</sub></p>
