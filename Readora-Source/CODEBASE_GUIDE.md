@@ -139,7 +139,7 @@ Copy-Item build\app\outputs\flutter-apk\app-release.apk ..\export\Release\Androi
 ```powershell
 # Static analysis & formatting
 Set-Location D:\Projects\REDORA\Readora\Readora-Source
-dart format --output=none --set-exit-if-changed lib test integration_test
+dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 
 # All Flutter unit & widget tests
@@ -148,8 +148,8 @@ flutter test
 # Pure-Dart isolated test suite
 powershell -ExecutionPolicy Bypass -File D:\Projects\REDORA\Readora\Scripts\Run-IsolatedTests.ps1
 
-# Windows integration tests (PDFium)
-flutter test integration_test -d windows
+# The reader with real PDFs (needs a Windows build first, for pdfium.dll)
+flutter test test/screen_test.dart
 ```
 
 ---

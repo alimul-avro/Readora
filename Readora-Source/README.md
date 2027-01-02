@@ -58,7 +58,7 @@ An offline-first, cross-platform PDF reader for **Windows 10/11** and **Android*
 flutter pub get
 
 # Format & static analysis
-dart format --output=none --set-exit-if-changed lib test integration_test
+dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 
 # Run Flutter unit & widget tests

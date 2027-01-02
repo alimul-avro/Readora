@@ -20,7 +20,6 @@ Readora-Source/
 ├── android/             Gradle wrapper, manifest, Kotlin MainActivity
 ├── windows/             Windows runner and CMake
 ├── test/                Flutter/unit/widget tests and fixtures-in-code
-├── integration_test/    launch smoke test
 ├── tooling/             portable pure-Dart harness and sync script
 ├── assets/              currently no bundled assets (see README there)
 ├── pubspec.yaml / pubspec.lock
@@ -45,7 +44,6 @@ Equivalent manual commands inside `Readora-Source`:
 flutter pub get
 flutter analyze
 flutter test
-flutter test integration_test     # requires a desktop/device target
 flutter build windows --release
 flutter build apk --release
 flutter build appbundle --release
