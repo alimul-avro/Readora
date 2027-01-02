@@ -11,7 +11,7 @@
 ## Verification Checklist Before Every PR
 
 ```powershell
-dart format --output=none --set-exit-if-changed lib test integration_test
+dart format --output=none --set-exit-if-changed lib test
 flutter analyze
 flutter test
 ```

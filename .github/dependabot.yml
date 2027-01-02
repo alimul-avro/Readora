@@ -8,6 +8,14 @@ updates:
     groups:
       pub-dependencies:
         patterns: ["*"]
+    # A new major version needs changes in the app, so it is not proposed by itself.
+    # Security updates still come.
+    ignore:
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Pinned in pubspec.yaml. Its 0.x versions change what the app uses.
+      - dependency-name: "window_manager"
+        update-types: ["version-update:semver-minor"]
 
   - package-ecosystem: "github-actions"
     directory: "/"
