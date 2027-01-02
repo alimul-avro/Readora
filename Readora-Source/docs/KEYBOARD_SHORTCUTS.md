@@ -68,6 +68,9 @@ The list is in `lib/reader/reader_shortcuts.dart`.
 | Lock zoom and rotation | `Ctrl+Shift+L` |
 | Time left in the chapter | None |
 | Brightness and filters | `Ctrl+D` |
+| Next reading mode | `Ctrl+Shift+D` |
+| Brighter screen | `Alt+Up` |
+| Darker screen | `Alt+Down` |
 | Full screen | `F11` |
 | Show or hide the toolbar | `Alt+T`, `F10` |
 | Close or leave | `Esc` |

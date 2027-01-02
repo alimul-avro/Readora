@@ -13,12 +13,48 @@ enum PdfReadingFilter {
   smartDark('Smart Dark', Icons.dark_mode_outlined),
   inverted('Inverted', Icons.invert_colors),
   warm('Warm', Icons.local_fire_department_outlined),
-  grayscale('Grayscale', Icons.filter_b_and_w);
+  grayscale('Grayscale', Icons.filter_b_and_w),
+  cream('Cream paper', Icons.description_outlined, 0xFFFBF5E6, 0xFF1E1A14),
+  sepia('Sepia', Icons.auto_stories_outlined, 0xFFF1E3C8, 0xFF3B2A1A),
+  softGray('Soft gray', Icons.cloud_outlined, 0xFFDCDDE0, 0xFF1C1D20),
+  green('Soft green', Icons.eco_outlined, 0xFFDCEBD8, 0xFF16241A),
+  blue('Soft blue', Icons.water_drop_outlined, 0xFFDDE8F4, 0xFF14202E),
+  rose('Soft rose', Icons.local_florist_outlined, 0xFFF6E2E0, 0xFF2C1719),
+  contrast('Strong contrast', Icons.contrast),
+  eInk('Like e-ink', Icons.chrome_reader_mode_outlined),
+  black('True black', Icons.brightness_2_outlined, 0xFF000000, 0xFFE6E6E6),
+  midnight('Midnight blue', Icons.nights_stay_outlined, 0xFF0E1A2E, 0xFFD5E0F0),
+  forest('Forest night', Icons.forest_outlined, 0xFF0F1D16, 0xFFCFE3D4),
+  amber('Amber night', Icons.wb_twilight_outlined, 0xFF120B02, 0xFFFFB454),
+  red('Red night', Icons.bedtime_outlined, 0xFF0A0000, 0xFFD9483B);
 
-  const PdfReadingFilter(this.label, this.icon);
+  const PdfReadingFilter(
+    this.label,
+    this.icon, [
+    this._paper = 0,
+    this._ink = 0,
+  ]);
 
   final String label;
   final IconData icon;
+
+  /// What white and black of the page become, for the modes that are made from these two.
+  final int _paper;
+  final int _ink;
+
+  /// For reading in the dark.
+  bool get dark => switch (this) {
+    smartDark ||
+    inverted ||
+    black ||
+    midnight ||
+    forest ||
+    amber ||
+    red => true,
+    _ => false,
+  };
+
+  PdfReadingFilter get next => values[(index + 1) % values.length];
 
   static PdfReadingFilter fromName(String? raw) {
     for (final value in PdfReadingFilter.values) {
@@ -59,17 +95,34 @@ class ReadingFilterSettings {
 
   /// Builds a combined 5x4 color matrix for [ColorFiltered], returning `null`
   /// when no transformation is needed (zero GPU overhead in default mode).
-  ColorFilter? buildColorFilter() {
+  ColorFilter? buildColorFilter() => switch (colorMatrix()) {
+    final matrix? => ColorFilter.matrix(matrix),
+    null => null,
+  };
+
+  List<double>? colorMatrix() {
     if (isDefault) return null;
     final base = _matrixForFilter(filter);
     final b = brightness.clamp(minBrightness, maxBrightness);
     if ((b - 1.0).abs() < 0.005) {
-      return ColorFilter.matrix(base);
+      return base;
     }
-    return ColorFilter.matrix(_scaleBrightness(base, b));
+    return _scaleBrightness(base, b);
   }
 
   static List<double> _matrixForFilter(PdfReadingFilter mode) => switch (mode) {
+    PdfReadingFilter.cream ||
+    PdfReadingFilter.sepia ||
+    PdfReadingFilter.softGray ||
+    PdfReadingFilter.green ||
+    PdfReadingFilter.blue ||
+    PdfReadingFilter.rose => _tint(mode),
+    PdfReadingFilter.black ||
+    PdfReadingFilter.midnight ||
+    PdfReadingFilter.forest => _night(mode),
+    PdfReadingFilter.amber || PdfReadingFilter.red => _twoColors(mode),
+    PdfReadingFilter.contrast => _strong(1.5),
+    PdfReadingFilter.eInk => _strong(1.3, gray: true),
     PdfReadingFilter.normal => const <double>[
       1,
       0,
@@ -185,6 +238,51 @@ class ReadingFilterSettings {
     ],
   };
 
+  static List<double> _between(
+    PdfReadingFilter mode,
+    double Function(int row, int column) part,
+  ) {
+    double channel(int color, int row) =>
+        (color >> (16 - 8 * row) & 0xFF).toDouble();
+    return [
+      for (var row = 0; row < 3; row++) ...[
+        for (var column = 0; column < 3; column++)
+          (channel(mode._paper, row) - channel(mode._ink, row)) /
+              255 *
+              part(row, column),
+        0.0,
+        channel(mode._ink, row),
+      ],
+      0, 0, 0, 1, 0, //
+    ];
+  }
+
+  /// White becomes the paper and black the ink. Colors stay.
+  static List<double> _tint(PdfReadingFilter mode) =>
+      _between(mode, (row, column) => row == column ? 1 : 0);
+
+  /// The same for a dark paper. Colors keep their hue, which turning them around alone would change.
+  static List<double> _night(PdfReadingFilter mode) =>
+      _between(mode, (row, column) => 2 / 3 - (row == column ? 1 : 0));
+
+  /// Only the paper, the ink and what is between them.
+  static List<double> _twoColors(PdfReadingFilter mode) =>
+      _between(mode, (_, column) => _seen[column]);
+
+  /// How bright red, green and blue look.
+  static const _seen = [0.2126, 0.7152, 0.0722];
+
+  /// [strength] times the contrast, around a light gray so that thin letters get darker.
+  static List<double> _strong(double strength, {bool gray = false}) => [
+    for (var row = 0; row < 3; row++) ...[
+      for (var column = 0; column < 3; column++)
+        strength * (gray ? _seen[column] : (row == column ? 1 : 0)),
+      0.0,
+      255 * (1 - strength),
+    ],
+    0, 0, 0, 1, 0, //
+  ];
+
   /// Computes a gentle invert + 180 deg hue-rotation matrix so white pages
   /// become soft dark slate while chromatic inks keep their natural hue.
   static List<double> _smartDarkMatrix(List<double> _) {
@@ -274,109 +372,128 @@ class ReadingFilterDialog extends StatelessWidget {
         ],
       ),
       content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 380),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Row(
-              children: [
-                Text(
-                  'PDF Brightness',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color: scheme.onSurface,
+        constraints: BoxConstraints(
+          maxWidth: 420,
+          maxHeight: MediaQuery.sizeOf(context).height * .6,
+        ),
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Text(
+                    'PDF Brightness',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: scheme.onSurface,
+                    ),
                   ),
-                ),
-                const Spacer(),
-                Text(
-                  '$pct%',
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w700,
-                    color: scheme.primary,
-                    fontFeatures: const [FontFeature.tabularFigures()],
+                  const Spacer(),
+                  Text(
+                    '$pct%',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w700,
+                      color: scheme.primary,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
                   ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 6),
-            Row(
-              children: [
-                GlassIconButton(
-                  icon: Icons.brightness_low,
-                  tooltip: 'Decrease brightness',
-                  size: 32,
-                  iconSize: 18,
-                  onPressed:
-                      settings.brightness >
-                          ReadingFilterSettings.minBrightness + 0.01
-                      ? () => onChanged(
-                          settings.copyWith(
-                            brightness: settings.brightness - 0.1,
-                          ),
-                        )
-                      : null,
-                ),
-                Expanded(
-                  child: Slider(
-                    value: settings.brightness,
-                    min: ReadingFilterSettings.minBrightness,
-                    max: ReadingFilterSettings.maxBrightness,
-                    divisions: 18,
-                    label: tr('$pct%'),
-                    onChanged: (v) =>
-                        onChanged(settings.copyWith(brightness: v)),
-                  ),
-                ),
-                GlassIconButton(
-                  icon: Icons.brightness_high,
-                  tooltip: 'Increase brightness',
-                  size: 32,
-                  iconSize: 18,
-                  onPressed:
-                      settings.brightness <
-                          ReadingFilterSettings.maxBrightness - 0.01
-                      ? () => onChanged(
-                          settings.copyWith(
-                            brightness: settings.brightness + 0.1,
-                          ),
-                        )
-                      : null,
-                ),
-              ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'PDF Reading Mode',
-              style: TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
-                color: scheme.onSurface,
+                ],
               ),
-            ),
-            const SizedBox(height: 8),
-            Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final mode in PdfReadingFilter.values)
-                  ChoiceChip(
-                    avatar: Icon(mode.icon, size: 16),
-                    label: Text(mode.label),
-                    selected: settings.filter == mode,
-                    onSelected: (_) =>
-                        onChanged(settings.copyWith(filter: mode)),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  GlassIconButton(
+                    icon: Icons.brightness_low,
+                    tooltip: 'Decrease brightness',
+                    size: 32,
+                    iconSize: 18,
+                    onPressed:
+                        settings.brightness >
+                            ReadingFilterSettings.minBrightness + 0.01
+                        ? () => onChanged(
+                            settings.copyWith(
+                              brightness: settings.brightness - 0.1,
+                            ),
+                          )
+                        : null,
                   ),
+                  Expanded(
+                    child: Slider(
+                      value: settings.brightness,
+                      min: ReadingFilterSettings.minBrightness,
+                      max: ReadingFilterSettings.maxBrightness,
+                      divisions: 18,
+                      label: tr('$pct%'),
+                      onChanged: (v) =>
+                          onChanged(settings.copyWith(brightness: v)),
+                    ),
+                  ),
+                  GlassIconButton(
+                    icon: Icons.brightness_high,
+                    tooltip: 'Increase brightness',
+                    size: 32,
+                    iconSize: 18,
+                    onPressed:
+                        settings.brightness <
+                            ReadingFilterSettings.maxBrightness - 0.01
+                        ? () => onChanged(
+                            settings.copyWith(
+                              brightness: settings.brightness + 0.1,
+                            ),
+                          )
+                        : null,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'PDF Reading Mode',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: scheme.onSurface,
+                ),
+              ),
+              for (final dark in const [false, true]) ...[
+                const SizedBox(height: 8),
+                Text(
+                  dark ? 'For the night' : 'For the day',
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: scheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    for (final mode in PdfReadingFilter.values)
+                      if (mode.dark == dark)
+                        ChoiceChip(
+                          avatar: Icon(mode.icon, size: 16),
+                          label: Text(mode.label),
+                          selected: settings.filter == mode,
+                          onSelected: (_) =>
+                              onChanged(settings.copyWith(filter: mode)),
+                        ),
+                  ],
+                ),
               ],
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Filters adjust only the PDF viewport. Toolbars, bookmarks, and saved PDF files remain unchanged.',
-              style: TextStyle(fontSize: 11.5, color: scheme.onSurfaceVariant),
-            ),
-          ],
+              const SizedBox(height: 12),
+              Text(
+                'Filters adjust only the PDF viewport. Toolbars, bookmarks, and saved PDF files remain unchanged.',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: scheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
       actions: [

@@ -19,6 +19,7 @@ import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import android.provider.DocumentsContract
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.system.Os
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
@@ -152,6 +153,28 @@ class MainActivity : FlutterActivity() {
                         false
                     }
                     result.success(opened)
+                }
+                "brightness" -> {
+                    // That of this window, so no permission is needed. Below 0 follows the device.
+                    val look = window.attributes
+                    (arguments?.get("level") as? Number)?.toFloat()?.let {
+                        look.screenBrightness = if (it < 0) {
+                            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                        } else {
+                            it.coerceIn(0.01f, 1f)
+                        }
+                        window.attributes = look
+                    }
+                    val own = look.screenBrightness
+                    result.success(
+                        if (own >= 0) {
+                            own.toDouble()
+                        } else {
+                            Settings.System.getInt(
+                                contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128
+                            ).coerceIn(1, 255) / 255.0
+                        }
+                    )
                 }
                 "keepScreenOn" -> {
                     if (arguments?.get("on") == true) {

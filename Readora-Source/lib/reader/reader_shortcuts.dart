@@ -84,6 +84,9 @@ enum ReaderShortcutAction {
   lockView('Lock zoom and rotation', ShortcutGroup.view),
   timeLeft('Time left in the chapter', ShortcutGroup.view),
   openFilters('Brightness and filters', ShortcutGroup.view),
+  nextReadingMode('Next reading mode', ShortcutGroup.view),
+  screenBrighter('Brighter screen', ShortcutGroup.view, allowRepeat: true),
+  screenDarker('Darker screen', ShortcutGroup.view, allowRepeat: true),
   toggleFullScreen('Full screen', ShortcutGroup.view),
   toggleToolbar('Show or hide the toolbar', ShortcutGroup.view),
   escape('Close or leave', ShortcutGroup.view),
@@ -386,6 +389,15 @@ abstract final class ReaderShortcuts {
     ],
     ReaderShortcutAction.openFilters: [
       KeyCombo(LogicalKeyboardKey.keyD, control: true),
+    ],
+    ReaderShortcutAction.nextReadingMode: [
+      KeyCombo(LogicalKeyboardKey.keyD, control: true, shift: true),
+    ],
+    ReaderShortcutAction.screenBrighter: [
+      KeyCombo(LogicalKeyboardKey.arrowUp, alt: true),
+    ],
+    ReaderShortcutAction.screenDarker: [
+      KeyCombo(LogicalKeyboardKey.arrowDown, alt: true),
     ],
     ReaderShortcutAction.toggleFullScreen: [KeyCombo(LogicalKeyboardKey.f11)],
     ReaderShortcutAction.toggleToolbar: [

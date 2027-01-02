@@ -16,6 +16,7 @@ import '../reader/merge_dialog.dart' show showColorChoice;
 import '../reader/page_reading.dart';
 import '../reader/read_aloud.dart';
 import '../reader/reader_shortcuts.dart';
+import '../reader/screen_light_controls.dart';
 import '../ui/liquid_glass.dart';
 import 'book.dart';
 import 'book_notes.dart';
@@ -751,6 +752,10 @@ class _BookScreenState extends State<BookScreen> with WidgetsBindingObserver {
                       itemBuilder: (context) => [
                         for (final (label, action) in [
                           ('Text and width…', _showLook),
+                          (
+                            'Brightness of the screen',
+                            () => unawaited(showScreenLight(context)),
+                          ),
                           if (!book.comic) ...[
                             (
                               _reading == null

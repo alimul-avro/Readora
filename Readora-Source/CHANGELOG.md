@@ -19,6 +19,8 @@
 - **App lock** with a PIN, and with fingerprint or face on Android 10 and later. It keeps others out of Readora but does not encrypt the PDFs.
 - **More books.** EPUB, MOBI, AZW, AZW3 and PRC without protection, FB2, comics (CBZ and CBT), Word, OpenDocument, RTF, text, Markdown and web files open in a reading view of their own, with contents, bookmarks, highlights, notes, search, reading aloud, and text size, spacing and width to choose. Bookmarks and highlights of these books are kept in Readora, not in the file. Books protected by a shop (DRM), RAR and 7-Zip comics, DJVU, CHM and XPS can't be opened.
 - **Light and heavy mode** in Settings. Light is the default and uses little memory. Heavy keeps more pages and tabs ready. Pages look equally sharp in both.
+- **Brightness of the screen** in the toolbar, in the menu of a book and with `Alt+↑` and `Alt+↓`. On Windows it sets the laptop screen or the monitor itself (DDC/CI). On Android it applies while Readora is in front and needs no permission.
+- **Thirteen more reading modes:** cream paper, sepia, soft gray, green, blue and rose, strong contrast, like e-ink, true black, midnight blue, forest, amber and red night. `Ctrl+Shift+D` goes to the next one.
 - **Ten color themes**, each in light and dark, with true black for OLED screens and a strong contrast option.
 - **Bangla** as a language of the app, in Settings. Menus of the system and of text fields stay in the language of the device.
 - **Search** shows results while it runs, with the words around them, marks beside the scroll bar, whole words, accents and recent searches.

@@ -10,6 +10,7 @@ import '../markup/markup_models.dart';
 import '../ui/liquid_glass.dart';
 import '../workspace/workspace_layout.dart';
 import 'reader_shortcuts.dart';
+import 'screen_light_controls.dart';
 import 'view_mode.dart';
 import '../ui/language.dart';
 
@@ -51,6 +52,7 @@ const toolbarButtons = {
   'search': 'Search',
   'markup': 'Markup tools',
   'explorer': 'Mini Explorer',
+  'screenLight': 'Brightness of the screen',
   'filters': 'Brightness and filters',
   'theme': 'Light and dark',
   'fullScreen': 'Full screen',
@@ -441,6 +443,14 @@ class UnifiedReadingToolbar extends StatelessWidget {
           iconSize: iconSize,
           selected: explorerVisible,
           onPressed: onToggleExplorer,
+        ),
+      if (shows('screenLight'))
+        ScreenLightButtons(
+          size: btnSize,
+          iconSize: iconSize,
+          vertical: vertical,
+          onOpened: onMenuOpened,
+          onClosed: onMenuClosed,
         ),
       if (onOpenReadingFilters != null && shows('filters'))
         GlassIconButton(

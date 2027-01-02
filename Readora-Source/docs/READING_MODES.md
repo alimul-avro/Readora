@@ -11,6 +11,11 @@ Implemented in `lib/reader/reading_filters.dart` and opened via the Reading Tool
   - **Inverted**: Classic full RGB inversion.
   - **Warm**: Soft amber reading tint reducing blue glare.
   - **Grayscale**: Rec.709 luminance grayscale.
+  - **Cream paper, Sepia, Soft gray, green, blue, rose**: white becomes the paper color and black the ink, colors stay.
+  - **True black, Midnight blue, Forest night**: the same on a dark paper, with hues kept.
+  - **Amber night, Red night**: only two colors.
+  - **Strong contrast, Like e-ink**: darker letters, in color or gray.
+- The brightness of the screen itself is in `lib/platform/screen_light.dart`.
 
 ## Scope & Persistence
 

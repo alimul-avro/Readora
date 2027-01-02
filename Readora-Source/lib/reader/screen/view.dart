@@ -1347,6 +1347,14 @@ extension _ScreenView on _ReaderScreenState {
         unawaited(_toggleAutoScroll());
       case ReaderShortcutAction.openFilters:
         unawaited(_showReadingFiltersDialog());
+      case ReaderShortcutAction.nextReadingMode:
+        final next = _readingFilters.filter.next;
+        unawaited(_setReadingFilters(_readingFilters.copyWith(filter: next)));
+        notice('Reading mode: ${tr(next.label)}');
+      case ReaderShortcutAction.screenBrighter:
+        unawaited(ScreenLight.instance.change(ScreenLight.step));
+      case ReaderShortcutAction.screenDarker:
+        unawaited(ScreenLight.instance.change(-ScreenLight.step));
       case ReaderShortcutAction.highlight:
         unawaited(_markSelection(MarkKind.highlight));
       case ReaderShortcutAction.underline:

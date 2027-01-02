@@ -81,6 +81,7 @@ import 'reader/page_thumbnails.dart';
 import 'reader/shortcut_settings.dart';
 import 'reader/reader_chrome_state.dart';
 import 'reader/reader_shortcuts.dart';
+import 'platform/screen_light.dart';
 import 'reader/reading_filters.dart';
 import 'reader/reading_toolbar.dart';
 import 'reader/toolbar_visibility.dart';
