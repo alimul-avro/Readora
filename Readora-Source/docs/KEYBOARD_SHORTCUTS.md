@@ -69,8 +69,8 @@ The list is in `lib/reader/reader_shortcuts.dart`.
 | Time left in the chapter | None |
 | Brightness and filters | `Ctrl+D` |
 | Next reading mode | `Ctrl+Shift+D` |
-| Brighter screen | `Alt+Up` |
-| Darker screen | `Alt+Down` |
+| Brighter screen | `Alt+↑` |
+| Darker screen | `Alt+↓` |
 | Full screen | `F11` |
 | Show or hide the toolbar | `Alt+T`, `F10` |
 | Close or leave | `Esc` |
