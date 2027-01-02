@@ -23,7 +23,7 @@ env:
 
 jobs:
   prepare:
-    name: Prepare draft release
+    name: Prepare the release
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.meta.outputs.tag }}
@@ -35,7 +35,7 @@ jobs:
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.ref }}
 
-      - name: Check version and create draft release
+      - name: Check version and create a pre-release
         id: meta
         shell: bash
         env:
@@ -62,19 +62,19 @@ jobs:
           echo "build_number=$build_number" >> "$GITHUB_OUTPUT"
 
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            is_draft="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')"
-            if [[ "$is_draft" != "true" ]]; then
+            open="$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,isPrerelease --jq '.isDraft or .isPrerelease')"
+            if [[ "$open" != "true" ]]; then
               echo "::error::Release $TAG is already published. Use a new version instead of rebuilding a published release."
               exit 1
             fi
-            echo "Reusing draft release $TAG."
+            echo "Reusing release $TAG."
           else
             gh release create "$TAG" \
               --repo "$GITHUB_REPOSITORY" \
-              --draft \
+              --prerelease \
               --title "Readora $TAG — Windows & Android" \
-              --notes "Draft release. Assets are attached by the release workflow."
-            echo "Created draft release $TAG."
+              --notes "Not finished yet: being built and checked."
+            echo "Created pre-release $TAG."
           fi
 
   windows:
@@ -251,5 +251,5 @@ jobs:
           echo "APK asset: $(basename "$asset") ($(du -h "$asset" | cut -f1))"
           gh release upload "$TAG" "$asset" --repo "$GITHUB_REPOSITORY" --clobber
 
-  # The release stays a draft. Installed apps accept it only after SHA256SUMS.txt is signed on the
-  # owner's PC. See RELEASING.md.
+  # The release stays a pre-release, which installed apps don't look at. They accept it only after
+  # SHA256SUMS.txt is signed on the owner's PC; publish.yml then finishes it. See RELEASING.md.

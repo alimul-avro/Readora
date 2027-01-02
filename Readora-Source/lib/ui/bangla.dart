@@ -1066,6 +1066,20 @@ const bangla = <String, String>{
   'Bookmark panel auto-hide (On)…': 'বুকমার্ক নিজে লুকানো (চালু)…',
   'Bookmark panel auto-hide (Off)…': 'বুকমার্ক নিজে লুকানো (বন্ধ)…',
   'Hide toolbar temporarily': 'টুলবার আপাতত লুকান',
+  'A fast and private reader for PDFs and books on Windows and Android.':
+      'উইন্ডোজ ও অ্যান্ড্রয়েডে PDF ও বই পড়ার দ্রুত ও ব্যক্তিগত অ্যাপ।',
+  'Opens PDFs over 1 GB in moments': '১ GB-র বেশি বড় PDF-ও মুহূর্তে খোলে',
+  'Bookmarks and highlights saved in the PDF itself':
+      'বুকমার্ক ও হাইলাইট PDF-এর ভেতরেই থাকে',
+  'EPUB, MOBI, comics, Word and more':
+      'EPUB, MOBI, কমিকস, Word ও আরও অনেক কিছু',
+  'Screen brightness, reading modes and themes':
+      'স্ক্রিনের উজ্জ্বলতা, পড়ার মোড ও থিম',
+  'Shortcuts and toolbars that you can change':
+      'নিজের মতো বদলানো যায় এমন শর্টকাট ও টুলবার',
+  'PDF passwords and app lock, no account, no cloud':
+      'PDF-এ পাসওয়ার্ড ও অ্যাপ লক, অ্যাকাউন্ট বা ক্লাউড লাগে না',
+  'Website': 'ওয়েবসাইট',
   'About Readora': 'Readora সম্পর্কে',
   'Select shape': 'আকৃতি বাছুন',
   'Draw rectangle': 'আয়তক্ষেত্র আঁকুন',

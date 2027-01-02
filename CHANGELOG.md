@@ -1,6 +1,6 @@
 # Changelog — Readora
 
-## Unreleased — Readora 1.3.0: Faster with Heavy PDFs
+## Readora 1.3.0 — 2027-01-02: Faster with Heavy PDFs
 
 ### Added
 - **A scrollbar** at the edge of the page. It shows when you scroll or point at the edge, and the number of the page while you drag it. In Settings it can always be shown, hide by itself or stay off; `Alt+S` changes it too.

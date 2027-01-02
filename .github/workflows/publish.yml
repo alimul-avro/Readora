@@ -1,0 +1,31 @@
+name: Publish release
+
+# Finishes the pre-release of release.yml once its signed checksums are in the release folder.
+on:
+  push:
+    branches: [main]
+    paths: ["release/SHA256SUMS.txt"]
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the files and publish
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's/^version:[[:space:]]*([0-9.]+).*/\1/p' Readora-Source/pubspec.yaml)"
+          tag="v$version"
+          mkdir files
+          gh release download "$tag" -D files -p "Readora-v$version-*"
+          grep -E "  Readora-v$version-(win64-portable\.zip|android\.apk)$" release/SHA256SUMS.txt > wanted
+          test "$(wc -l < wanted)" = 2
+          (cd files && sha256sum -c ../wanted)
+          gh release upload "$tag" release/SHA256SUMS.txt --clobber
+          gh release edit "$tag" --title "Readora $tag" --notes-file release/notes.md --prerelease=false --latest

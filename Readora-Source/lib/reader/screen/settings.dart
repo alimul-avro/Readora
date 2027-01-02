@@ -293,11 +293,82 @@ extension _ScreenSettings on _ReaderScreenState {
             ),
             const SizedBox(height: 8),
             Text(
-              'Fast, private, cross-platform PDF reader for Windows and Android featuring Concept A — Lumina Fold identity, PDF-native outline editing, lightweight markup, and persistent reading workspaces.',
+              'A fast and private reader for PDFs and books on Windows and Android.',
               style: Theme.of(dialogContext).textTheme.bodyMedium?.copyWith(
                 color: Theme.of(dialogContext).colorScheme.onSurfaceVariant,
                 height: 1.4,
               ),
+            ),
+            const SizedBox(height: 12),
+            Flexible(
+              child: SingleChildScrollView(
+                child: Column(
+                  children: [
+                    for (final (icon, text) in const [
+                      (Icons.speed, 'Opens PDFs over 1 GB in moments'),
+                      (
+                        Icons.bookmark_outline,
+                        'Bookmarks and highlights saved in the PDF itself',
+                      ),
+                      (
+                        Icons.menu_book_outlined,
+                        'EPUB, MOBI, comics, Word and more',
+                      ),
+                      (
+                        Icons.brightness_6_outlined,
+                        'Screen brightness, reading modes and themes',
+                      ),
+                      (
+                        Icons.keyboard_outlined,
+                        'Shortcuts and toolbars that you can change',
+                      ),
+                      (
+                        Icons.lock_outline,
+                        'PDF passwords and app lock, no account, no cloud',
+                      ),
+                    ])
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Row(
+                          children: [
+                            Icon(
+                              icon,
+                              size: 18,
+                              color: Theme.of(dialogContext)
+                                  .colorScheme
+                                  .primary,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(child: Text(text)),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final (icon, text, link) in const [
+                  (Icons.code, 'GitHub', 'https://github.com/$kUpdateRepo'),
+                  (
+                    Icons.language,
+                    'Website',
+                    'https://alimul-avro.github.io/projects/readora/',
+                  ),
+                ])
+                  TextButton.icon(
+                    onPressed: () async {
+                      if (!await Device.openLink(Uri.parse(link))) {
+                        notice('The link could not be opened.');
+                      }
+                    },
+                    icon: Icon(icon, size: 18),
+                    label: Text(text),
+                  ),
+              ],
             ),
           ],
         ),
